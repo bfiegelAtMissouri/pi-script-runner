@@ -182,6 +182,8 @@ public sealed class UiTests
         public void Speak(string text) => Spoken.Add(text);
 
         public void StopSpeaking() { }
+
+        public bool IsSpeaking { get; set; }
     }
 
     internal sealed class SilentAudio : IAudioService

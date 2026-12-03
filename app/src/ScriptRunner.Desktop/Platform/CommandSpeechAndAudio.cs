@@ -13,6 +13,7 @@ internal sealed class CommandSpeech : ISpeechService
     private readonly Channel<string> queue = Channel.CreateUnbounded<string>();
     private Process? current;
     private int generation;
+    private int waiting;                            // messages queued and not yet finished
 
     public CommandSpeech(string command, Func<string, string[]> arguments, bool textOnStandardInput = false)
     {
@@ -25,7 +26,16 @@ internal sealed class CommandSpeech : ISpeechService
         }
     }
 
-    public void Speak(string text) => queue.Writer.TryWrite(generation + "\n" + text);
+    public void Speak(string text)
+    {
+        Interlocked.Increment(ref waiting);
+        if (!queue.Writer.TryWrite(generation + "\n" + text))
+        {
+            Interlocked.Decrement(ref waiting);
+        }
+    }
+
+    public bool IsSpeaking => 0 < Volatile.Read(ref waiting);
 
     public void StopSpeaking()
     {
@@ -47,6 +57,7 @@ internal sealed class CommandSpeech : ISpeechService
             int newline = item.IndexOf('\n');
             if (int.Parse(item[..newline]) != generation)
             {
+                Interlocked.Decrement(ref waiting);
                 continue;
             }
             string text = item[(newline + 1)..];
@@ -73,6 +84,7 @@ internal sealed class CommandSpeech : ISpeechService
             finally
             {
                 current = null;
+                Interlocked.Decrement(ref waiting);
             }
         }
     }

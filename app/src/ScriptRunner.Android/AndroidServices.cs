@@ -59,6 +59,8 @@ internal sealed class AndroidSpeech : Java.Lang.Object, ISpeechService, TextToSp
         engine.Stop();
     }
 
+    public bool IsSpeaking => engine.IsSpeaking;
+
     private void SpeakNow(string text) =>
         engine.Speak(text, QueueMode.Add, null, "script-runner-" + Interlocked.Increment(ref utterance));
 }

@@ -19,4 +19,7 @@
     <ProjectReference Include="..\..\src\ScriptRunner.App\ScriptRunner.App.csproj" />
   </ItemGroup>
 
+  <!-- Vosk's native library for the speech recognition tests. -->
+  <Import Project="..\..\src\VoskNative.targets" />
+
 </Project>

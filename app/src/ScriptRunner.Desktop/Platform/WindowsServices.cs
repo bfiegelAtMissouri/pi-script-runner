@@ -18,6 +18,8 @@ internal sealed class WindowsSpeech : ISpeechService, IDisposable
 
     public void StopSpeaking() => synthesizer.SpeakAsyncCancelAll();
 
+    public bool IsSpeaking => SynthesizerState.Speaking == synthesizer.State;
+
     public void Dispose() => synthesizer.Dispose();
 }
 

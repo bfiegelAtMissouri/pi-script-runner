@@ -16,6 +16,7 @@ from runner_io import say, play, show, plot, draw
 | `show(filename)` | Sends any file to the app, which keeps it beside the output and can save it: images are displayed, text files (`.csv`, `.txt`, `.json`, ...) show their first lines, and other files show their name and size |
 | `plot(name=value, ...)` | Adds numbers to a live graph, one line per name. `plot(value)` with no name plots it as "value" |
 | `draw.line(...)`, `draw.marker(...)`, ... | Draws a picture, such as a map, shown as it is drawn and saved as an SVG file. See [Drawing](#drawing) |
+| `listen.start(phrases)`, `listen.heard()`, ... | Listens for spoken phrases through the laptop's microphone while the script keeps working. See [Listening](#listening) |
 
 `plot()` is meant for a loop, one call per reading:
 
@@ -149,6 +150,49 @@ there can be overwritten by another group's script.
 Speech is queued: several `say()` calls in a row are spoken in order. `say()`
 returns immediately, so the script does not wait for speech to finish; add a
 `time.sleep()` if the timing matters.
+
+## Listening
+
+`listen` lets a script react to spoken commands while it keeps doing its other work. The app listens through the
+laptop's microphone, recognizes speech on the laptop (nothing is sent to the internet), and passes each phrase it
+hears to the script.
+
+```python
+from runner_io import listen
+
+listen.start(["stop", "go forward", "turn left", "take a picture"])
+while True:
+    phrase = listen.heard()            # the next phrase heard, or None; never waits
+    if "stop" == phrase:
+        stop_driving()                 # the script's own functions
+    elif "take a picture" == phrase:
+        take_picture()
+    # ...the normal work: read sensors, drive, plot, draw...
+```
+
+| Call | Does |
+| :--- | :--- |
+| `listen.start(phrases)` | Starts listening for these phrases (a list). Calling it again replaces them. Without a list, any words are heard |
+| `listen.heard()` | The oldest phrase heard and not yet returned, exactly as written in the list, or `None`. Never waits |
+| `listen.wait(timeout)` | Waits for the next phrase, at most `timeout` seconds (or without a limit), and returns it, or `None` |
+| `listen.stop()` | Stops listening. The app also stops when the run ends |
+
+- **Use a phrase list.** With a list, the recognizer chooses only among the script's phrases and ignores other
+  speech, which makes it reliable in a noisy room. Without a list, `heard()` returns whatever words it recognized,
+  which are often wrong.
+- **Phrases wait their turn.** Phrases heard between two calls of `heard()` are kept and returned in order, one per
+  call.
+- **Use ordinary English words.** The app reports in the output any word its recognizer does not know (for example
+  "RVR"; say "robot"), and write numbers as words ("three", not "3").
+- **About a second's delay.** The recognizer reports a phrase when the speaker pauses. Listening is for commands,
+  never for safety: the robot's own checks, such as stopping for an obstacle, and the Stop button come first.
+- **The app does not hear itself.** Listening pauses while the app speaks a `say()` or plays a sound, and for a
+  moment after.
+- **Laptop app only.** Listening needs the app on a Windows, Mac, or Linux computer with a microphone; not Android.
+  The first time a script listens, the app downloads its English speech model (about 40 MB) and keeps it.
+
+The app shows **🎤 Listening for: ...** while the microphone is on, and each phrase it hears in the output.
+`rvr/voice_drive.py` is a complete example: it drives the robot by voice while it watches for obstacles.
 
 ## Completion and help in your editor
 

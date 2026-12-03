@@ -67,6 +67,12 @@
       "needs": "Sphero RVR, Qwiic VL53L1X, numpy"
     },
     {
+      "script": "rvr/voice_drive.py",
+      "group": "RVR",
+      "shows": "Driving by voice with listen: the laptop hears commands while the robot keeps checking for obstacles; also runs without a robot (--simulate)",
+      "needs": "A computer with a microphone; Sphero RVR, Qwiic VL53L1X"
+    },
+    {
       "script": "sensors/distance_sensor.py",
       "group": "Sensors and camera",
       "shows": "Measuring distance until Stop, graphing it with plot(), and warning out loud when something is close",

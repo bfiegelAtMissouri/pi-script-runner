@@ -85,6 +85,7 @@ public sealed class SshRunnerConnection : IRunnerConnection
         }
 
         stopRequested = false;
+        heardCount = 0;
         running = true;
         shell = ssh!.CreateShellStream("dumb", 200, 50, 0, 0, 64 * 1024);
 
@@ -140,6 +141,46 @@ public sealed class SshRunnerConnection : IRunnerConnection
         current.Write(line + "\n");
         current.Flush();
         return Task.CompletedTask;
+    }
+
+    private readonly object heardLock = new();
+    private int heardCount;
+
+    /// <summary>
+    /// Writes the phrase as the next numbered file in the run's heard folder, under a temporary name that is
+    /// renamed once complete, so runner_io never reads half a phrase.
+    /// </summary>
+    public Task SendHeardAsync(string phrase, CancellationToken cancellationToken = default)
+    {
+        if (!running)
+        {
+            throw new RunnerException("No script is running.");
+        }
+        return Task.Run(() =>
+        {
+            SftpClient client = sftp ?? throw new RunnerException("Not connected to the Pi.");
+            string folder = RemoteDirectory + "/" + Protocol.HeardFolder;
+            try
+            {
+                lock (heardLock)
+                {
+                    if (!client.Exists(folder))
+                    {
+                        client.CreateDirectory(folder);
+                    }
+                    string name = folder + "/" + (++heardCount).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+                    using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(phrase)))
+                    {
+                        client.UploadFile(stream, name + ".tmp", true);
+                    }
+                    client.RenameFile(name + ".tmp", name + ".txt");
+                }
+            }
+            catch (SshException error)
+            {
+                throw new RunnerException("Could not send the heard phrase to the Pi: " + error.Message, error);
+            }
+        }, cancellationToken);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
@@ -456,6 +497,7 @@ public sealed class SshRunnerConnection : IRunnerConnection
     internal static string RunScript(string main, IReadOnlyList<string> arguments) =>
         "printf '%s\\n' '@@runner-ssh-''start'\n" +
         $"cd \"$HOME/{RemoteDirectory}\" || exit 1\n" +
+        $"export {Protocol.HeardFolderVariable}=\"$HOME/{RemoteDirectory}/{Protocol.HeardFolder}\"\n" +
         $"flock -n -E {Protocol.LockBusyExitCode} {Protocol.LockFile} python3 -u {ShimName} {ShellQuote(main)}" +
         string.Concat(arguments.Select(argument => " " + ShellQuote(argument))) + "\n" +
         "printf '\\n%s%s\\n' '@@runner-ssh-''exit ' \"$?\"\n";

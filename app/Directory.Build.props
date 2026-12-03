@@ -28,5 +28,7 @@
     <MvvmToolkitVersion>8.4.2</MvvmToolkitVersion>
     <SshNetVersion>2026.0.0</SshNetVersion>
     <SystemSpeechVersion>11.0.0</SystemSpeechVersion>
+    <VoskVersion>0.3.38</VoskVersion>
+    <PortAudioSharpVersion>1.0.6</PortAudioSharpVersion>
   </PropertyGroup>
 </Project>

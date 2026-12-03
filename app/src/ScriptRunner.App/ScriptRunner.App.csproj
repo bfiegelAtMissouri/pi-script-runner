@@ -12,6 +12,10 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="$(AvaloniaVersion)" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="$(MvvmToolkitVersion)" />
+    <!-- Offline speech recognition for runner_io's listen. Its own build file picks native libraries by the build
+         computer's system, not the target's, so it is left out (ExcludeAssets="build"); VoskNative.targets adds
+         the right ones to the desktop app and the tests. -->
+    <PackageReference Include="Vosk" Version="$(VoskVersion)" ExcludeAssets="build" />
   </ItemGroup>
 
   <ItemGroup>

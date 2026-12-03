@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import xml.etree.ElementTree as ElementTree
 
@@ -170,6 +171,79 @@ class DrawTests(unittest.TestCase):
         root = ElementTree.fromstring(self.draw.svg())
         # x from 0 to 10 and y from 0 to 5, with 0.5 of room on each side: 11 x 6 units at 760 / 11 pixels each
         self.assertEqual(("800", "454.55"), (root.get("width"), root.get("height")))
+
+
+class ListenTests(unittest.TestCase):
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.saved = os.environ.get("RUNNER_IO_HEARD_DIR")
+        os.environ["RUNNER_IO_HEARD_DIR"] = self.folder
+        self.listen = runner_io.Listener()
+
+    def tearDown(self):
+        if self.saved is None:
+            os.environ.pop("RUNNER_IO_HEARD_DIR", None)
+        else:
+            os.environ["RUNNER_IO_HEARD_DIR"] = self.saved
+        for name in os.listdir(self.folder):
+            os.remove(os.path.join(self.folder, name))
+        os.rmdir(self.folder)
+
+    def deliver(self, number, phrase, finished=True):
+        """As the app does: the next numbered file, renamed into place once written."""
+        path = os.path.join(self.folder, "%06d.%s" % (number, "txt" if finished else "tmp"))
+        with open(path, "w", encoding="utf-8") as file:
+            file.write(phrase)
+
+    def start(self, phrases):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.listen.start(phrases)
+        return out.getvalue()
+
+    def test_start_asks_the_app_to_listen(self):
+        self.assertEqual('@@runner listen {"phrases": ["stop", "go forward"]}\n', self.start(["stop", "  go   forward "]))
+        self.assertEqual('@@runner listen {"phrases": null}\n', self.start(None))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.listen.stop()
+            self.listen.stop()                          # once is enough
+        self.assertEqual("@@runner listen-stop \n", out.getvalue())
+
+    def test_heard_returns_phrases_in_order_without_waiting(self):
+        self.start(["stop", "go"])
+        self.assertIsNone(self.listen.heard())
+        self.deliver(2, "go")
+        self.deliver(1, "stop")
+        self.deliver(3, "half written", finished=False)
+        self.assertEqual(["stop", "go", None], [self.listen.heard(), self.listen.heard(), self.listen.heard()])
+
+    def test_start_forgets_earlier_phrases(self):
+        self.deliver(1, "stop")
+        self.start(["go"])
+        self.assertIsNone(self.listen.heard())
+
+    def test_wait(self):
+        self.start(["stop"])
+        began = time.monotonic()
+        self.assertIsNone(self.listen.wait(0.2))
+        self.assertLess(0.15, time.monotonic() - began)
+        self.deliver(1, "stop")
+        self.assertEqual("stop", self.listen.wait(5))
+
+    def test_mistakes_are_explained(self):
+        for phrases, words in [("stop", "not one string"), ([], "at least one phrase"), (["stop", " "], "must not be empty")]:
+            with self.assertRaises(ValueError) as caught:
+                self.start(phrases)
+            self.assertIn(words, str(caught.exception))
+
+    def test_says_when_not_run_from_the_app(self):
+        del os.environ["RUNNER_IO_HEARD_DIR"]
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            self.start(["stop"])
+        self.assertIn("only when the script runs from the Script Runner app", errors.getvalue())
 
 
 if __name__ == "__main__":

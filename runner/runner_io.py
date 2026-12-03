@@ -20,6 +20,16 @@ A script can also draw a picture, such as a map, that the app shows as it is dra
     draw.save_svg("/tmp/map.svg")              # the same picture as a file on the Pi
     draw.save("~/maps/room.json")              # a later run can draw.load() it and carry on
 
+A script can also listen for spoken phrases, through the laptop's microphone, while it keeps working:
+
+    from runner_io import listen
+
+    listen.start(["stop", "go forward", "turn left"])
+    while True:
+        phrase = listen.heard()                # the next phrase heard, or None; never waits
+        if "stop" == phrase:
+            ...
+
 Files for play() and show() must be in the same folder as the script (add them in the app along with the .py file,
 or have the script create them) or in /tmp (for example show("/tmp/photo.jpg")).
 
@@ -42,10 +52,11 @@ import json
 import math
 import os
 import sys
+import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-__version__ = "2026.11.22"
-__all__ = ["say", "play", "show", "plot", "draw", "Drawing", "remote_execute", "shared_runner_file", "RemoteExecutionError"]
+__version__ = "2026.12.03"
+__all__ = ["say", "play", "show", "plot", "draw", "Drawing", "listen", "Listener", "remote_execute", "shared_runner_file", "RemoteExecutionError"]
 
 TAG = "@@runner "
 
@@ -720,6 +731,126 @@ draw = Drawing()
 
 
 # ---- Functions on the laptop ------------------------------------------------------------------------------
+
+# ---- Listening --------------------------------------------------------------------------------------------
+# The app listens through the laptop's microphone and recognizes speech on the laptop. Each phrase it hears is
+# written as a small file (NNNNNN.txt, renamed into place once complete) in the folder named by the environment
+# variable below, which the app sets for each run; heard() takes them in order.
+
+_HEARD_FOLDER_VARIABLE = "RUNNER_IO_HEARD_DIR"
+
+
+class Listener:
+    """
+    Phrases heard through the laptop's microphone, while the script keeps doing its other work. Use the module's
+    listen object: listen.start([...]), then listen.heard() in the script's loop.
+
+    The app recognizes speech on the laptop (nothing is sent to the internet) and pauses while it speaks a say()
+    or plays a sound, so it does not hear itself. Expect about a second from the end of a phrase until heard()
+    returns it: listening is for commands, never a replacement for the Stop button.
+    """
+
+    def __init__(self) -> None:
+        self._listening = False
+
+    def start(self, phrases: Optional[Iterable[str]] = None) -> None:
+        """
+        Purpose: start listening
+        Inputs:  phrases - the phrases to listen for, for example ["stop", "go forward", "turn left"]. Each
+                 heard phrase is returned by heard() exactly as written here. A list makes recognition far more
+                 reliable: the app chooses only among these phrases and ignores other speech. Without a list
+                 (None), heard() returns whatever words were recognized, which are often wrong.
+        Returns: nothing
+
+        Calling start() again replaces the phrases. The app reports any word it cannot recognize (for example
+        "RVR"; say "robot" instead) in the output.
+        """
+        wanted = None                                       # type: Optional[List[str]]
+        if phrases is not None:
+            if isinstance(phrases, str):
+                raise ValueError('phrases must be a list of phrases, for example ["stop", "go"], not one string')
+            wanted = []
+            for phrase in phrases:
+                text = " ".join(str(phrase).split())
+                if not text:
+                    raise ValueError("a phrase must not be empty")
+                wanted.append(text)
+            if not wanted:
+                raise ValueError("phrases must hold at least one phrase (or leave it out to hear any words)")
+        self._clear()
+        self._listening = True
+        if _HEARD_FOLDER_VARIABLE not in os.environ:
+            sys.stderr.write("listen: phrases are heard only when the script runs from the Script Runner app\n")
+        _send("listen", json.dumps({"phrases": wanted}))
+
+    def heard(self) -> Optional[str]:
+        """
+        Purpose: the next phrase heard, without waiting
+        Inputs:  nothing
+        Returns: the oldest phrase heard and not yet returned, or None when there is none. Phrases wait in
+                 order, so two said quickly between calls are both returned, one per call.
+        """
+        folder = self._folder()
+        try:
+            names = sorted(name for name in os.listdir(folder) if name.endswith(".txt"))
+        except OSError:
+            return None
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                with open(path, encoding="utf-8") as file:
+                    phrase = file.read().strip()
+                os.remove(path)
+            except OSError:
+                continue
+            if phrase:
+                return phrase
+        return None
+
+    def wait(self, timeout: Optional[float] = None) -> Optional[str]:
+        """
+        Purpose: wait for the next phrase
+        Inputs:  timeout - the longest to wait, in seconds, or None to wait until a phrase is heard
+        Returns: the phrase, or None if none was heard in time
+        """
+        end = None if timeout is None else time.monotonic() + _number(timeout, "timeout")
+        while True:
+            phrase = self.heard()
+            if phrase is not None:
+                return phrase
+            if end is not None and end <= time.monotonic():
+                return None
+            time.sleep(0.05)
+
+    def stop(self) -> None:
+        """Stops listening. Phrases already heard can still be read with heard()."""
+        if self._listening:
+            self._listening = False
+            _send("listen-stop", "")
+
+    @staticmethod
+    def _folder() -> str:
+        default = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".runner_heard")
+        return os.environ.get(_HEARD_FOLDER_VARIABLE, default)
+
+    def _clear(self) -> None:
+        """Forgets phrases heard before this start()."""
+        folder = self._folder()
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            return
+        for name in names:
+            if name.endswith(".txt"):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
+
+
+listen = Listener()
+"""The script's listening: listen.start([...]), listen.heard(), listen.wait(), listen.stop(). See Listener."""
+
 
 class RemoteExecutionError(Exception):
     """A local function failed, or could not be called. The message says why."""

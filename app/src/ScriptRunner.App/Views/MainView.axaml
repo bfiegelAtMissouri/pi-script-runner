@@ -253,7 +253,15 @@
     </DockPanel>
 
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-      <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" />
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <!-- Shown while the microphone is on for the script (runner_io's listen). -->
+        <Border IsVisible="{Binding IsListening}" Background="#C62828" CornerRadius="10" Padding="8,1"
+                ToolTip.Tip="The microphone is on for this script. Speech is recognized on this computer.">
+          <TextBlock Text="{Binding ListeningText, StringFormat='🎤 {0}'}" Foreground="White" FontWeight="SemiBold"
+                     AutomationProperties.Name="Listening" />
+        </Border>
+      </StackPanel>
       <TextBlock Text="{Binding ErrorText}" Foreground="#C62828" TextWrapping="Wrap" FontWeight="SemiBold" />
     </StackPanel>
 

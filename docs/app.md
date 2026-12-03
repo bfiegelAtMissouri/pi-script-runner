@@ -154,6 +154,24 @@ repeated names rather than replacing files. The Pi's copy is erased at the start
 you want to keep. A script can use `show()` to send any file it makes, such as a CSV of sensor readings, to the
 laptop.
 
+### Listening
+
+When a script calls `listen.start()` ([runner-io.md](runner-io.md#listening)), the app turns on the computer's
+default microphone and recognizes speech on the computer with Vosk, an offline recognizer: no audio leaves the
+computer. A red **🎤 Listening for: ...** sign beside the status shows while the microphone is on, and each phrase
+heard appears in the output (🎤 go forward) as it is sent to the script. Listening stops when the script calls
+`listen.stop()`, when the run ends, and on **Stop** or **Disconnect**.
+
+- **The speech model:** the first time a script listens, the app downloads Vosk's small US English model (about
+  40 MB, Apache 2.0 license) from alphacephei.com into its data folder (`speech` beside `settings.json`) and uses
+  it from then on.
+- **Microphone permission:** macOS asks the first time whether Script Runner may use the microphone. On Windows,
+  **Settings > Privacy & security > Microphone** must allow desktop apps to use it; when it does not, the app hears
+  nothing.
+- **The app's own sound:** listening pauses while the app speaks a `say()` or plays a `play()` sound, and for 0.4
+  seconds after, so the app does not hear itself.
+- **Android:** the Android app does not listen; a script that asks is told so in the output.
+
 ### Local functions
 
 Check **Local** beside a file to keep it on this computer instead of sending it to the Pi. When a run starts,

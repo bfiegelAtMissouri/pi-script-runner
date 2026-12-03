@@ -14,7 +14,11 @@
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <!-- Windows speech; the code that uses it runs only on Windows. -->
     <PackageReference Include="System.Speech" Version="$(SystemSpeechVersion)" />
+    <!-- The microphone, for runner_io's listen (PortAudio, with native libraries for each system). -->
+    <PackageReference Include="PortAudioSharp2" Version="$(PortAudioSharpVersion)" />
   </ItemGroup>
+
+  <Import Project="..\VoskNative.targets" />
 
   <ItemGroup>
     <ProjectReference Include="..\ScriptRunner.App\ScriptRunner.App.csproj" />
@@ -85,6 +89,7 @@
             "  <key>LSMinimumSystemVersion</key><string>12.0</string>\n" +
             "  <key>NSHighResolutionCapable</key><true/>\n" +
             "  <key>NSLocalNetworkUsageDescription</key><string>Script Runner connects to Raspberry Pi computers on your network to run your scripts.</string>\n" +
+            "  <key>NSMicrophoneUsageDescription</key><string>Script Runner listens for the phrases your script asks for and recognizes them on this computer.</string>\n" +
             "</dict>\n</plist>\n");
       ]]></Code>
     </Task>

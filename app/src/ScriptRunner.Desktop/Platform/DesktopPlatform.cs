@@ -2,22 +2,24 @@ using ScriptRunner.App.Services;
 
 namespace ScriptRunner.Desktop.Platform;
 
-/// <summary>Chooses the speech, sound, and secure-storage implementations for the operating system.</summary>
+/// <summary>Chooses the speech, sound, listening, and secure-storage implementations for the operating system.</summary>
 internal static class DesktopPlatform
 {
     public static PlatformServices Create()
     {
         string settings = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ScriptRunner");
+        // Listening for runner_io's listen: the microphone through PortAudio, recognition with Vosk.
+        var listener = new VoskListener(new PortAudioMicrophone(), new SpeechModelStore(settings));
         if (OperatingSystem.IsWindows())
         {
-            return new PlatformServices(new WindowsSpeech(), new WindowsAudio(), new WindowsCredentialStore(), settings);
+            return new PlatformServices(new WindowsSpeech(), new WindowsAudio(), new WindowsCredentialStore(), settings, listener);
         }
         if (OperatingSystem.IsMacOS())
         {
             return new PlatformServices(
                 new CommandSpeech("/usr/bin/say", text => Array.Empty<string>(), textOnStandardInput: true),
-                new CommandAudio("/usr/bin/afplay"), new MacKeychainStore(), settings);
+                new CommandAudio("/usr/bin/afplay"), new MacKeychainStore(), settings, listener);
         }
         // Linux: speech and sound when the usual command-line tools are installed; no secure store.
         string? spdSay = FindCommand("spd-say");
@@ -27,7 +29,7 @@ internal static class DesktopPlatform
         return new PlatformServices(
             speech,
             new CommandAudio(FindCommand("paplay") ?? FindCommand("aplay") ?? ""),
-            new NoSecretStore(), settings);
+            new NoSecretStore(), settings, listener);
     }
 
     private static string? FindCommand(string name) =>

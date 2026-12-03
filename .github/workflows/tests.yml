@@ -75,6 +75,12 @@ jobs:
           echo "SCRIPT_RUNNER_TEST_SSH_PORT=2222" >> "$GITHUB_ENV"
           echo "SCRIPT_RUNNER_TEST_SSH_USER=runnertest" >> "$GITHUB_ENV"
           echo "SCRIPT_RUNNER_TEST_SSH_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Set up the speech recognition test (Vosk's English model and spoken test phrases)
+        run: |
+          sudo apt-get install -y -q espeak-ng sox
+          sh app/tests/speech/make-test-recordings.sh "$RUNNER_TEMP/speech"
+          echo "SCRIPT_RUNNER_TEST_SPEECH_MODEL=$RUNNER_TEMP/speech/vosk-model-small-en-us-0.15" >> "$GITHUB_ENV"
+          echo "SCRIPT_RUNNER_TEST_SPEECH_AUDIO=$RUNNER_TEMP/speech/audio" >> "$GITHUB_ENV"
       - name: Build (warnings fail the build)
         run: |
           set -o pipefail

@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Vosk's native library (libvosk) for the system the app runs on, copied next to the program (and, in a single-file
+    publish, packed inside it). Vosk's own build file chooses by the build computer's system, which is wrong when the
+    Windows and Mac apps are built on Linux, so it is turned off in ScriptRunner.App.csproj and this chooses by the
+    target instead: the RuntimeIdentifier when publishing, otherwise the build computer's system.
+  -->
+  <PropertyGroup>
+    <VoskNativeFolder>$(NuGetPackageRoot)vosk/$(VoskVersion)/build/lib/</VoskNativeFolder>
+    <VoskTarget Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</VoskTarget>
+    <VoskTarget Condition="'$(VoskTarget)' == '' and $([MSBuild]::IsOSPlatform('Windows'))">win-x64</VoskTarget>
+    <VoskTarget Condition="'$(VoskTarget)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">osx</VoskTarget>
+    <VoskTarget Condition="'$(VoskTarget)' == ''">linux-x64</VoskTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <VoskNativeFile Include="$(VoskNativeFolder)win-x64/*.dll" Condition="$(VoskTarget.StartsWith('win'))" />
+    <VoskNativeFile Include="$(VoskNativeFolder)osx-universal/*.dylib" Condition="$(VoskTarget.StartsWith('osx'))" />
+    <VoskNativeFile Include="$(VoskNativeFolder)linux-x64/*.so" Condition="$(VoskTarget.StartsWith('linux'))" />
+    <None Include="@(VoskNativeFile)" Link="%(Filename)%(Extension)" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

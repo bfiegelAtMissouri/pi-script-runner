@@ -24,6 +24,12 @@ public sealed record PlotItem(IReadOnlyList<KeyValuePair<string, double>> Values
 /// <summary>runner_io's draw object: a change to the drawing.</summary>
 public sealed record DrawItem(DrawCommand Command) : OutputItem;
 
+/// <summary>runner_io's listen.start(): the phrases to listen for, or null to hear any words.</summary>
+public sealed record ListenItem(IReadOnlyList<string>? Phrases) : OutputItem;
+
+/// <summary>runner_io's listen.stop().</summary>
+public sealed record ListenStopItem : OutputItem;
+
 /// <summary>runner_io.remote_execute(): a request to call a local function, as JSON.</summary>
 public sealed record CallItem(string RequestJson) : OutputItem;
 
@@ -165,12 +171,46 @@ public sealed class OutputParser
             case "draw" when DrawCommand.Parse(value) is { } command:
                 items.Add(new DrawItem(command));
                 break;
+            case "listen" when ReadListen(value) is { } listen:
+                items.Add(listen);
+                break;
+            case "listen-stop":
+                items.Add(new ListenStopItem());
+                break;
             case "reply":
             case "reply-file":
                 break;                          // an answer sent to the script, echoed by the terminal: not shown
             default:
                 items.Add(new TextItem(line + "\n"));
                 break;
+        }
+    }
+
+    /// <summary>A listen message's phrases (null for any words), or null when it is not a valid message.</summary>
+    private static ListenItem? ReadListen(string json)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            if (JsonValueKind.Object != document.RootElement.ValueKind ||
+                !document.RootElement.TryGetProperty("phrases", out JsonElement phrases))
+            {
+                return null;
+            }
+            if (JsonValueKind.Null == phrases.ValueKind)
+            {
+                return new ListenItem(null);
+            }
+            if (JsonValueKind.Array != phrases.ValueKind || 0 == phrases.GetArrayLength() ||
+                phrases.EnumerateArray().Any(phrase => JsonValueKind.String != phrase.ValueKind))
+            {
+                return null;
+            }
+            return new ListenItem(phrases.EnumerateArray().Select(phrase => phrase.GetString()!).ToList());
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 }

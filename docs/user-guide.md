@@ -45,7 +45,7 @@ limit).
 Only one script can run on a Pi at a time. If someone else's script is running, the app says so and your script
 does not start.
 
-## Speech, sound, images, graphs, and drawings
+## Speech, sound, images, graphs, drawings, and listening
 
 Import the helper functions at the top of your script:
 
@@ -58,6 +58,16 @@ show("map.png")                # your computer displays this image
 show("readings.csv")           # any file: your computer shows it and can save it
 plot(distance=d)               # a live graph beside the output
 draw.marker(x, y, name="robot")   # a drawing beside the output, such as a map
+```
+
+Your script can also listen for spoken phrases through your computer's microphone while it keeps working:
+
+```python
+from runner_io import listen
+
+listen.start(["stop", "go forward"])
+while True:
+    phrase = listen.heard()    # the next phrase heard, or None: it never waits
 ```
 
 - `play()` and `show()` use files in the same folder as your script: files you added, or files your script creates
@@ -84,6 +94,7 @@ when you press Stop (motors off, camera closed, sensors stopped).
 | `rvr/ambient_light.py` | Reporting the light level until Stop, saying "Bright" or "Dark" when it changes | Sphero RVR |
 | `rvr/rvr_position.py` | The RVR's own position tracking: driving a square to target positions, printing where it thinks it is at each corner, and drawing its reported path | Sphero RVR, matplotlib |
 | `rvr/room_map.py` | Mapping a square around the robot with the distance sensor (type the size in meters when asked), drawing each reading live as the sensor's see-through cone (or, with `--lines`, a line) and saving the map as an SVG file; also runs without a robot (`--simulate`) | Sphero RVR, Qwiic VL53L1X, numpy |
+| `rvr/voice_drive.py` | Driving by voice with `listen`: the laptop hears commands such as "go forward" and "turn left" while the robot keeps checking for obstacles; also runs without a robot (`--simulate`) | A computer with a microphone; Sphero RVR, Qwiic VL53L1X |
 | `sensors/distance_sensor.py` | Measuring distance until Stop, graphing it with `plot()`, and warning out loud when something is close | SparkFun Qwiic VL53L1X |
 | `sensors/oled_display.py` | Showing two lines of text on the display, cleared when you press Stop | SparkFun Qwiic OLED (128 x 32) |
 | `sensors/camera_photo.py` | Taking a photo and showing it | Pi camera |

@@ -578,6 +578,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 }
                 IsRunning = false;
                 StatusText = "Ready";
+                StopListening();
                 _ = StopLocalFunctionsAsync();
                 break;
         }
@@ -621,6 +622,13 @@ public sealed partial class MainViewModel : ViewModelBase
                 case DrawItem draw:
                     ApplyDraw(draw.Command);
                     break;
+                case ListenItem listen:
+                    StartListening(listen.Phrases);
+                    break;
+                case ListenStopItem:
+                    StopListening();
+                    Append("[Stopped listening]\n");
+                    break;
                 case CallItem call:
                     if (connection is not null)
                     {
@@ -636,7 +644,15 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             byte[] data = await connection!.GetFileAsync(fileName, LargestFileBytes);
-            await platform.Audio.PlayAsync(fileName, data);
+            Interlocked.Increment(ref soundsPlaying);           // listening pauses while the sound plays
+            try
+            {
+                await platform.Audio.PlayAsync(fileName, data);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref soundsPlaying);
+            }
         }
         catch (Exception error) when (error is RunnerException or IOException or InvalidOperationException)
         {
@@ -794,6 +810,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             IRunnerConnection closing = connection;
             connection = null;              // first, so events from the closing connection are ignored
+            StopListening();
             await StopLocalFunctionsAsync();
             connectionSettings = null;
             IsConnected = false;

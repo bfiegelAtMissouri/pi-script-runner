@@ -1,0 +1,328 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using ScriptRunner.Core;
+
+namespace ScriptRunner.App.Services;
+
+/// <summary>
+/// Listens for runner_io's listen.start() through the computer's microphone and recognizes speech on the computer.
+/// </summary>
+public interface ISpeechListener
+{
+    /// <summary>
+    /// Starts listening, replacing any earlier listening. Each phrase heard goes to <paramref name="heard"/> as the
+    /// script wrote it (any words when <paramref name="phrases"/> is null); messages for the user go to
+    /// <paramref name="notice"/>. Both are called on a background thread. Audio is ignored while
+    /// <paramref name="isQuiet"/> is false (the app is speaking or playing a sound), so the app does not hear itself.
+    /// Throws <see cref="ListeningException"/> with a message for the user when listening cannot start.
+    /// </summary>
+    Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
+                    CancellationToken cancellationToken = default);
+
+    /// <summary>Stops listening (the microphone is released). Does nothing when not listening.</summary>
+    void Stop();
+}
+
+/// <summary>The computer's microphone: 16-bit mono samples, delivered on a background thread.</summary>
+public interface IMicrophone
+{
+    /// <summary>
+    /// Starts recording and returns the sample rate. Throws <see cref="ListeningException"/> with a message for
+    /// the user when there is no microphone or it cannot be opened.
+    /// </summary>
+    int Start(Action<short[]> audio);
+
+    void Stop();
+}
+
+/// <summary>Listening could not start; the message is for the user.</summary>
+public sealed class ListeningException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// The English speech model, downloaded once into the app's data folder (Vosk's small US English model, Apache 2.0
+/// license, about 40 MB).
+/// </summary>
+public sealed class SpeechModelStore
+{
+    public const string ModelName = "vosk-model-small-en-us-0.15";
+    public static readonly Uri DefaultSource = new("https://alphacephei.com/vosk/models/" + ModelName + ".zip");
+
+    private readonly string folder;
+    private readonly Uri source;
+    private readonly HttpMessageHandler? handler;
+
+    public SpeechModelStore(string settingsFolder, Uri? source = null, HttpMessageHandler? handler = null)
+    {
+        folder = Path.Combine(settingsFolder, "speech", ModelName);
+        this.source = source ?? DefaultSource;
+        this.handler = handler;
+    }
+
+    /// <summary>The model's folder, downloading it first if needed.</summary>
+    public async Task<string> GetAsync(Action<string> notice, CancellationToken cancellationToken)
+    {
+        if (IsModel(folder))
+        {
+            return folder;
+        }
+        notice("Downloading the speech recognizer's English model (about 40 MB). This happens once.");
+        string work = folder + ".download";
+        if (Directory.Exists(work))
+        {
+            Directory.Delete(work, true);
+        }
+        Directory.CreateDirectory(work);
+        try
+        {
+            string zip = Path.Combine(work, "model.zip");
+            using (var client = null == handler ? new HttpClient() : new HttpClient(handler, false))
+            {
+                client.Timeout = TimeSpan.FromMinutes(10);
+                using HttpResponseMessage response = await client.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                await using FileStream file = File.Create(zip);
+                await response.Content.CopyToAsync(file, cancellationToken);
+            }
+            string unpacked = Path.Combine(work, "unpacked");
+            ZipFile.ExtractToDirectory(zip, unpacked);
+            string? model = new[] { unpacked }.Concat(Directory.GetDirectories(unpacked, "*", SearchOption.AllDirectories))
+                .FirstOrDefault(IsModel);
+            if (model is null)
+            {
+                throw new ListeningException("The downloaded speech model is not complete. Try again.");
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, true);
+            }
+            Directory.Move(model, folder);
+            notice("The speech model is ready.");
+            return folder;
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or TaskCanceledException)
+        {
+            throw new ListeningException("Could not download the speech model (" + error.Message + "). Check the internet connection and run again.", error);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, true);
+            }
+            catch (IOException)
+            {
+                // left for the next try, which removes it first
+            }
+        }
+    }
+
+    private static bool IsModel(string path) => File.Exists(Path.Combine(path, "conf", "model.conf")) &&
+                                                Directory.Exists(Path.Combine(path, "am"));
+}
+
+/// <summary>
+/// Listening with Vosk (offline speech recognition). With phrases, the recognizer chooses only among them and
+/// everything else is heard as "[unk]" and ignored.
+/// </summary>
+public sealed class VoskListener : ISpeechListener
+{
+    /// <summary>After the app stops speaking or playing, audio is still ignored this long (echoes, a sound's tail).</summary>
+    private static readonly TimeSpan QuietTail = TimeSpan.FromMilliseconds(400);
+
+    private readonly IMicrophone microphone;
+    private readonly SpeechModelStore models;
+    private readonly object gate = new();
+    private Vosk.Model? model;
+    private Thread? worker;
+    private BlockingCollection<Chunk>? audio;
+
+    /// <summary>Audio as it arrived, and whether the app was quiet then (not speaking or playing a sound).</summary>
+    private readonly record struct Chunk(short[] Samples, bool Quiet);
+
+    public VoskListener(IMicrophone microphone, SpeechModelStore models)
+    {
+        this.microphone = microphone;
+        this.models = models;
+    }
+
+    public async Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
+                                 CancellationToken cancellationToken = default)
+    {
+        Stop();
+        Vosk.Model loaded = await LoadModelAsync(notice, cancellationToken);
+        var plan = new PhrasePlan(phrases, word => 0 <= loaded.FindWord(word), 0 <= loaded.FindWord("[unk]") ? "[unk]" : null);
+        foreach (string problem in plan.Problems)
+        {
+            notice(problem);
+        }
+        if (!plan.CanListen)
+        {
+            throw new ListeningException("None of the phrases can be heard, so the app is not listening.");
+        }
+        var queue = new BlockingCollection<Chunk>(boundedCapacity: 400);
+        int rate = microphone.Start(samples => queue.TryAdd(new Chunk(samples, isQuiet())));
+        Vosk.VoskRecognizer recognizer;
+        try
+        {
+            recognizer = null == plan.GrammarJson ? new Vosk.VoskRecognizer(loaded, rate)
+                                                  : new Vosk.VoskRecognizer(loaded, rate, plan.GrammarJson);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            microphone.Stop();
+            throw new ListeningException("The speech recognizer could not start: " + error.Message, error);
+        }
+        var thread = new Thread(() => Recognize(queue, recognizer, plan, heard, rate))
+        {
+            IsBackground = true, Name = "Speech recognition",
+        };
+        lock (gate)
+        {
+            audio = queue;
+            worker = thread;
+        }
+        thread.Start();
+    }
+
+    public void Stop()
+    {
+        Thread? stopping;
+        lock (gate)
+        {
+            if (audio is null)
+            {
+                return;
+            }
+            microphone.Stop();
+            audio.CompleteAdding();
+            audio = null;
+            stopping = worker;
+            worker = null;
+        }
+        stopping?.Join(TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>
+    /// Feeds audio to the recognizer until stopped, skipping audio that arrived while the app made sound and for
+    /// <see cref="QuietTail"/> after (measured in audio, so a busy computer does not change it).
+    /// </summary>
+    private static void Recognize(BlockingCollection<Chunk> queue, Vosk.VoskRecognizer recognizer, PhrasePlan plan,
+                                  Action<string> heard, int rate)
+    {
+        using (recognizer)
+        {
+            long skip = 0;                              // samples still to skip after the app's sound
+            long tail = (long)(QuietTail.TotalSeconds * rate);
+            bool interrupted = false;
+            foreach ((short[] samples, bool quiet) in queue.GetConsumingEnumerable())
+            {
+                if (!quiet)
+                {
+                    skip = tail;
+                    interrupted = true;
+                    continue;
+                }
+                if (0 < skip)
+                {
+                    skip -= samples.Length;
+                    continue;
+                }
+                if (interrupted)
+                {
+                    recognizer.Reset();                 // forget a phrase cut off by the app's own sound
+                    interrupted = false;
+                }
+                if (recognizer.AcceptWaveform(samples, samples.Length))
+                {
+                    foreach (string phrase in plan.Match(TextOf(recognizer.Result())))
+                    {
+                        heard(phrase);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>The "text" of a Vosk result.</summary>
+    public static string TextOf(string resultJson)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(resultJson);
+            return document.RootElement.TryGetProperty("text", out JsonElement text) ? text.GetString() ?? "" : "";
+        }
+        catch (JsonException)
+        {
+            return "";
+        }
+    }
+
+    private async Task<Vosk.Model> LoadModelAsync(Action<string> notice, CancellationToken cancellationToken)
+    {
+        if (model is not null)
+        {
+            return model;
+        }
+        string path = await models.GetAsync(notice, cancellationToken);
+        VoskNative.Prepare();
+        try
+        {
+            model = await Task.Run(() => new Vosk.Model(path), cancellationToken);
+            return model;
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+        {
+            throw new ListeningException("The speech recognizer is not available on this computer (" + error.Message + ").", error);
+        }
+    }
+}
+
+/// <summary>
+/// Finds Vosk's native library (libvosk) next to the app, where the desktop app's single file unpacks it. On
+/// Windows, the libraries it depends on are loaded first from the same folder, so Windows need not search for them.
+/// </summary>
+public static class VoskNative
+{
+    private static int prepared;
+
+    public static void Prepare()
+    {
+        if (0 != Interlocked.Exchange(ref prepared, 1))
+        {
+            return;
+        }
+        NativeLibrary.SetDllImportResolver(typeof(Vosk.Model).Assembly, Resolve);
+        Vosk.Vosk.SetLogLevel(-1);                      // no Kaldi log lines on the console
+    }
+
+    private static IntPtr Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
+    {
+        if ("libvosk" != name)
+        {
+            return IntPtr.Zero;
+        }
+        string folder = AppContext.BaseDirectory;
+        string file = OperatingSystem.IsWindows() ? "libvosk.dll" : OperatingSystem.IsMacOS() ? "libvosk.dylib" : "libvosk.so";
+        string path = Path.Combine(folder, file);
+        if (!File.Exists(path))
+        {
+            return IntPtr.Zero;                         // the usual search
+        }
+        if (OperatingSystem.IsWindows())
+        {
+            foreach (string dependency in new[] { "libwinpthread-1.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll" })
+            {
+                string dependencyPath = Path.Combine(folder, dependency);
+                if (File.Exists(dependencyPath))
+                {
+                    NativeLibrary.Load(dependencyPath);
+                }
+            }
+        }
+        return NativeLibrary.Load(path);
+    }
+}

@@ -6,6 +6,9 @@ public interface ISpeechService
     void Speak(string text);
 
     void StopSpeaking();
+
+    /// <summary>True while speaking or with speech waiting; listening pauses then, so the app does not hear itself.</summary>
+    bool IsSpeaking { get; }
 }
 
 /// <summary>Plays a sound file for runner_io.play().</summary>
@@ -32,8 +35,12 @@ public interface ISecretStore
     void Delete(string key);
 }
 
-/// <summary>What each platform's app (desktop or Android) provides to the shared user interface.</summary>
-public sealed record PlatformServices(ISpeechService Speech, IAudioService Audio, ISecretStore Secrets, string SettingsFolder);
+/// <summary>
+/// What each platform's app (desktop or Android) provides to the shared user interface. <paramref name="Listener"/>
+/// is null where the app cannot listen (Android).
+/// </summary>
+public sealed record PlatformServices(ISpeechService Speech, IAudioService Audio, ISecretStore Secrets, string SettingsFolder,
+                                      ISpeechListener? Listener = null);
 
 /// <summary>Used where a platform has no implementation: does nothing.</summary>
 public sealed class NoSpeech : ISpeechService
@@ -41,6 +48,8 @@ public sealed class NoSpeech : ISpeechService
     public void Speak(string text) { }
 
     public void StopSpeaking() { }
+
+    public bool IsSpeaking => false;
 }
 
 /// <summary>Used where a platform has no secure store: remembers nothing.</summary>

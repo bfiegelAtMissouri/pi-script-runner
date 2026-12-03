@@ -63,6 +63,9 @@ public interface IRunnerConnection : IAsyncDisposable
     /// </summary>
     Task SendReplyAsync(string replyJson, CancellationToken cancellationToken = default);
 
+    /// <summary>Delivers a phrase heard by the app's listening to the script's listen.heard().</summary>
+    Task SendHeardAsync(string phrase, CancellationToken cancellationToken = default);
+
     /// <summary>Delivers Ctrl+C to the script, then terminates it if it does not stop.</summary>
     Task StopAsync(CancellationToken cancellationToken = default);
 
@@ -105,6 +108,12 @@ public static class Protocol
     /// <summary>Held while a script from the app runs, so only one runs on a Pi at a time (two students' apps may
     /// be connected to the same robot).</summary>
     public const string LockFile = "/tmp/pi-script-runner.lock";
+
+    /// <summary>The environment variable naming the folder heard phrases are written to (runner_io's listen).</summary>
+    public const string HeardFolderVariable = "RUNNER_IO_HEARD_DIR";
+
+    /// <summary>That folder's name, inside the run's folder.</summary>
+    public const string HeardFolder = ".runner_heard";
 
     /// <summary>Exit code from flock when another script already holds the lock.</summary>
     public const int LockBusyExitCode = 75;
