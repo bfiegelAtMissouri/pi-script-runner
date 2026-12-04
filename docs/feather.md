@@ -98,8 +98,20 @@ When the board is powered on its own (a battery, a wearable), CircuitPython runs
 | :--- | :--- |
 | `say()`, `play()`, `show()` | As on the Pi. `play()` and `show()` read the file from the CIRCUITPY drive, for example a `.wav` added with the script |
 | `plot()`, `draw` | As on the Pi, except that `draw.save()` and `draw.save_svg()` fail (see below). `draw.load()` works |
-| `listen` | As on the Pi. Phrases arrive over the USB serial connection, so a script that listens should not also use `input()` |
+| `listen` | As on the Pi. Phrases arrive over the USB serial connection, as typed answers do, so call `listen.stop()` before `input()` and `listen.start()` again after it (see below) |
 | `remote_execute()` | As on the Pi; the answer arrives over the USB serial connection |
+
+To ask for typed input in a script that listens, pause the listening around `input()`:
+
+```python
+listen.stop()                        # the microphone is off while the student types
+answer = input("How many laps? ")
+listen.start(PHRASES)                # listening again
+```
+
+`listen.stop()` waits a moment (0.3 s) so a phrase the app was already sending is kept for `listen.heard()`
+instead of being read by `input()`. Phrases spoken while listening is stopped are not heard. On the Pi, phrases
+arrive as files instead, so `input()` and listening work at the same time without stopping.
 
 While the board is plugged into a computer, only the computer can change files on CIRCUITPY; a script that tries to
 write a file gets an error that says so. Arguments from **Settings** are not passed: CircuitPython has no

@@ -284,6 +284,14 @@ class BoardTests(unittest.TestCase):
             self.send("@@runner heard go\r")
             listen.start(["go"])
             self.assertIsNone(listen.heard())
+            # Keys typed in the console (without Enter) before a phrase do not hide it.
+            self.send("half typed@@runner heard go\r")
+            self.assertEqual("go", listen.heard())
+            # stop() keeps a phrase that arrives just after it for heard(), so input() reads only typed text.
+            self.send("@@runner heard stop\r")
+            listen.stop()
+            self.assertEqual("stop", listen.heard())
+            self.assertEqual([], self.incoming)
         self.assertIn('@@runner listen {"phrases": ["go", "stop"]}', out.getvalue())
         self.assertIn('@@runner call {"id": %d, "function": "detect", "args": [0.5]}' % call_id, out.getvalue())
 

@@ -7,7 +7,8 @@ How it works: listen.start() asks the app to listen for these phrases; listen.he
 app heard, or None, without waiting, so the Feather keeps doing its own work (here, blinking a dot on the screen)
 while it waits for a command. The app recognizes speech on the laptop and sends each phrase over the USB cable.
 
-On the Feather, a script that listens should not also use input(): both read what the app sends over USB.
+On the Feather, phrases and typed answers arrive on the same USB connection, so a script that listens calls
+listen.stop() before input() and listen.start() again after it.
 
 Run it: in the app, choose "Feather (USB)", add this file, and press Run. The first time, the app downloads its
 speech model (about 40 MB).

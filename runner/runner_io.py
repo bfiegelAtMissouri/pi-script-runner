@@ -46,7 +46,8 @@ The functions are in .py files added in the app with "Local" checked. See remote
 
 On a CircuitPython board (an Adafruit Feather run from the app's Feather connection), the same functions work: the
 app copies this file to the board's CIRCUITPY drive, and heard phrases and remote_execute() answers arrive on the
-USB serial connection. A script that listens should not also use input(), since both read from that connection.
+USB serial connection. Since typed input arrives there too, call listen.stop() before input() and listen.start()
+again after it.
 
 On a computer, install this module (pip install runner-io, from this project; see docs/runner-io.md) so editors
 such as VS Code can complete these names and show this help. Scripts still run on the Pi, where the app or the
@@ -122,6 +123,9 @@ class _Serial:
             if not character:
                 break
             if character in "\r\n":
+                if TAG in self._partial[1:]:
+                    # Keys typed in the app's console without Enter came first: the app's line starts at its tag.
+                    self._partial = self._partial[self._partial.index(TAG, 1):]
                 if self._partial:
                     self._lines.append(self._partial)
                     if self._MOST_LINES < len(self._lines):
@@ -923,10 +927,19 @@ class Listener:
             time.sleep(0.05)
 
     def stop(self) -> None:
-        """Stops listening. Phrases already heard can still be read with heard()."""
+        """
+        Stops listening. Phrases already heard can still be read with heard().
+
+        On a board, call stop() before input() and start() again after it: phrases and typed answers arrive on the
+        same USB serial connection. stop() waits a moment for a phrase the app may already be sending, and keeps it
+        for heard(), so input() reads only what is typed.
+        """
         if self._listening:
             self._listening = False
             _send("listen-stop", "")
+            if _BOARD:
+                time.sleep(0.3)
+                _serial.take("\x00")                  # reads what has arrived; heard phrases wait for heard()
 
     @staticmethod
     def _folder() -> str:
