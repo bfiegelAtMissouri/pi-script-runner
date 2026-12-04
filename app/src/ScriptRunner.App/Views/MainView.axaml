@@ -269,15 +269,7 @@
     </DockPanel>
 
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" VerticalAlignment="Center" />
-        <!-- Shown while the microphone is on for the script (runner_io's listen). -->
-        <Border IsVisible="{Binding IsListening}" Background="#C62828" CornerRadius="10" Padding="8,1"
-                ToolTip.Tip="The microphone is on for this script. Speech is recognized on this computer.">
-          <TextBlock Text="{Binding ListeningText, StringFormat='🎤 {0}'}" Foreground="White" FontWeight="SemiBold"
-                     AutomationProperties.Name="Listening" />
-        </Border>
-      </StackPanel>
+      <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold" VerticalAlignment="Center" />
       <TextBlock Text="{Binding ErrorText}" Foreground="#C62828" TextWrapping="Wrap" FontWeight="SemiBold" />
       <TextBlock Text="{Binding ConsoleHint}" Opacity="0.7" TextWrapping="Wrap" IsVisible="{Binding HasConsole}" />
     </StackPanel>
@@ -290,6 +282,56 @@
         <SelectableTextBlock Text="{Binding ErrorReportCode}" FontFamily="Consolas, Menlo, monospace"
                              IsVisible="{Binding HasErrorReportCode}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding ErrorReportHint}" TextWrapping="Wrap" IsVisible="{Binding HasErrorReportHint}" />
+      </StackPanel>
+    </Border>
+
+    <!-- Listening (runner_io's listen): open while the script listens. What is heard, and phrases clicked or typed
+         here, are sent to the script's listen.heard(). -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding IsListenPanelOpen}" BorderBrush="#C62828" BorderThickness="2"
+            CornerRadius="6" Padding="10,6" Margin="0,0,0,8">
+      <StackPanel Spacing="6">
+        <WrapPanel>
+          <TextBlock Text="{Binding ListeningText}" FontWeight="SemiBold" Classes="label" AutomationProperties.Name="Listening" />
+          <TextBlock Text="{Binding MicrophoneText}" Opacity="0.75" Classes="label" TextWrapping="Wrap" />
+        </WrapPanel>
+        <ItemsControl ItemsSource="{Binding ListenPhrases}" AutomationProperties.Name="Phrases to send as if heard">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <Button Content="{Binding}" Padding="8,2" Margin="0,0,6,6"
+                      ToolTip.Tip="Send this phrase to the script as if it had been heard"
+                      Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).SendPhraseCommand}"
+                      CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Send as heard" Command="{Binding SendListenEntryCommand}" Margin="8,0,0,0" />
+          <TextBox Text="{Binding ListenEntryText}" PlaceholderText="Type a phrase and press Enter: it is sent as if it had been heard"
+                   AutomationProperties.Name="Phrase to send as if heard">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding SendListenEntryCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+        </DockPanel>
+        <TextBlock Text="{Binding ListenEntryError}" Foreground="#C62828" TextWrapping="Wrap"
+                   IsVisible="{Binding ListenEntryError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ItemsControl ItemsSource="{Binding HeardPhrases}" AutomationProperties.Name="Phrases sent to the script, newest first">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="x:String">
+              <TextBlock Text="{Binding}" Margin="0,0,14,0" Opacity="0.8" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </Border>
 

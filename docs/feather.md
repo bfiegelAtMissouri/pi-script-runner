@@ -110,7 +110,8 @@ listen.start(PHRASES)                # listening again
 ```
 
 `listen.stop()` waits a moment (0.3 s) so a phrase the app was already sending is kept for `listen.heard()`
-instead of being read by `input()`. Phrases spoken while listening is stopped are not heard. On the Pi, phrases
+instead of being read by `input()`. Phrases spoken while listening is stopped are not heard. Phrases clicked or
+typed in the app's listening panel travel the same way as heard ones, so the same applies to them. On the Pi, phrases
 arrive as files instead, so `input()` and listening work at the same time without stopping.
 
 While the board is plugged into a computer, only the computer can change files on CIRCUITPY; a script that tries to

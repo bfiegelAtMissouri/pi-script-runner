@@ -190,10 +190,13 @@ while True:
   never for safety: the robot's own checks, such as stopping for an obstacle, and the Stop button come first.
 - **The app does not hear itself.** Listening pauses while the app speaks a `say()` or plays a sound, and for a
   moment after.
-- **Laptop app only.** Listening needs the app on a Windows, Mac, or Linux computer with a microphone; not Android.
-  The first time a script listens, the app downloads its English speech model (about 40 MB) and keeps it.
+- **Laptop app only.** Hearing speech needs the app on a Windows, Mac, or Linux computer with a microphone; not
+  Android. The first time a script listens, the app downloads its English speech model (about 40 MB) and keeps it.
 
-The app shows **🎤 Listening for: ...** while the microphone is on, and each phrase it hears in the output.
+While the script listens, the app opens a listening panel above the output with the phrases, whether the microphone
+is on, and the latest phrases sent to the script. Clicking a phrase there, or typing one and pressing Enter, sends it
+to `listen.heard()` as if it had been spoken, for testing without speaking (or without a microphone). Each phrase
+also appears in the output: 🎤 for heard, ⌨ for entered.
 `rvr/voice_drive.py` is a complete example: it drives the robot by voice while it watches for obstacles.
 
 ## Completion and help in your editor

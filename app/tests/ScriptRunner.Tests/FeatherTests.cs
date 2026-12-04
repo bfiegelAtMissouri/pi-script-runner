@@ -272,6 +272,74 @@ public sealed class FeatherTests : IDisposable
         Directory.Delete(settingsFolder, true);
     }
 
+    /// <summary>
+    /// The listening panel: open while the script listens, with phrase buttons and an entry box that send a phrase
+    /// as if heard, here without a microphone. Saves a picture of the window as ui-listen-panel.png.
+    /// </summary>
+    [Fact]
+    public async Task ListeningPanelSendsPhrasesAsIfHeard()
+    {
+        board.Programs["voice.py"] = program =>
+        {
+            program.Print("@@runner listen {\"phrases\": [\"go forward\", \"stop\"]}\r\n");
+            for (int i = 0; i < 2; ++i)
+            {
+                program.Print("got " + program.ReadLine().Replace("@@runner heard ", "", StringComparison.Ordinal) + "\r\n");
+            }
+            program.ReadLine();
+        };
+        string settingsFolder = Directory.CreateTempSubdirectory("script-runner-listen-panel").FullName;
+        ScriptRunner.App.App.Platform = new PlatformServices(new UiTests.RecordingSpeech(), new UiTests.SilentAudio(), new NoSecretStore(),
+            settingsFolder, null, new FakeFinder(new FeatherBoard(drive, "COM7", BootLine), board), HasKeyboard: true);
+        Dispatcher ui = await HeadlessApp.StartAsync();
+        MainViewModel? model = null;
+        Window? window = null;
+        await ui.InvokeAsync(() =>
+        {
+            model = new MainViewModel(ScriptRunner.App.App.Platform);
+            window = new Window { Width = 1000, Height = 700, Content = new MainView { DataContext = model } };
+            window.Show();
+            model.ConnectionIndex = 1;
+            model.AddFiles(new[] { ("voice.py", "x"u8.ToArray()) });
+            model.RunCommand.Execute(null);
+        }, DispatcherPriority.Normal, Ct);
+        MainViewModel viewModel = model!;
+        await UiTests.WaitUntil(ui, viewModel, () => viewModel.IsListenPanelOpen);
+        await ui.InvokeAsync(() =>
+        {
+            Assert.Equal(new[] { "go forward", "stop" }, viewModel.ListenPhrases);
+            Assert.False(viewModel.IsListening);                // no microphone here, but the panel still sends phrases
+            Assert.Contains("cannot listen", viewModel.MicrophoneText, StringComparison.Ordinal);
+            viewModel.ListenEntryText = "fly";
+            viewModel.SendListenEntryCommand.Execute(null);
+            Assert.Equal("\"fly\" is not one of the phrases.", viewModel.ListenEntryError);
+            viewModel.ListenEntryText = "Go  Forward!";
+            viewModel.SendListenEntryCommand.Execute(null);
+            Assert.Empty(viewModel.ListenEntryError);
+            Assert.Empty(viewModel.ListenEntryText);
+            viewModel.SendPhraseCommand.Execute("stop");
+            Assert.Equal(new[] { "⌨ stop", "⌨ go forward" }, viewModel.HeardPhrases);
+        }, DispatcherPriority.Normal, Ct);
+        await UiTests.WaitUntil(ui, viewModel, () => viewModel.OutputText.Contains("got stop", StringComparison.Ordinal));
+        await ui.InvokeAsync(() =>
+        {
+            Assert.Contains("⌨ go forward\n", viewModel.OutputText, StringComparison.Ordinal);
+            Assert.Contains("got go forward", viewModel.OutputText, StringComparison.Ordinal);
+            ui.RunJobs();
+            using var frame = window!.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(AppContext.BaseDirectory, "ui-listen-panel.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            viewModel.StopCommand.Execute(null);
+        }, DispatcherPriority.Normal, Ct);
+        await UiTests.WaitUntil(ui, viewModel, () => !viewModel.IsRunning);
+        await ui.InvokeAsync(() =>
+        {
+            Assert.False(viewModel.IsListenPanelOpen);          // closes when the run ends
+            window!.Close();
+        }, DispatcherPriority.Normal, Ct);
+        await viewModel.ShutdownAsync();
+        Directory.Delete(settingsFolder, true);
+    }
+
     // ---- the pretend board ----------------------------------------------------------------------------
 
     private sealed class FakeFinder(FeatherBoard found, FakeBoard board) : IFeatherFinder

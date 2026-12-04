@@ -1,4 +1,6 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using ScriptRunner.App.Services;
 using ScriptRunner.Core;
 
@@ -6,23 +8,53 @@ namespace ScriptRunner.App.ViewModels;
 
 /// <summary>
 /// runner_io's listen: the app listens through the computer's microphone while the script runs and sends each
-/// phrase it hears to the script's listen.heard(). Listening ends with listen.stop() or when the run ends.
+/// phrase it hears to the script's listen.heard(). A listening panel shows what is listened for and what was heard,
+/// and a phrase can also be clicked or typed there, as if it had been heard (for testing, or without a microphone).
+/// Listening ends with listen.stop() or when the run ends.
 /// </summary>
 public sealed partial class MainViewModel
 {
+    /// <summary>Phrases shown in the panel's list of what was heard.</summary>
+    private const int HeardShown = 8;
+
     /// <summary>Sounds from play() being played now; listening pauses while any are.</summary>
     private int soundsPlaying;
 
     /// <summary>Changes with every start and stop, so phrases from an earlier listening are dropped.</summary>
     private int listening;
 
-    /// <summary>True while the microphone is on for the script; the app shows it.</summary>
+    /// <summary>Matches typed phrases to the script's phrases (null: any words are accepted).</summary>
+    private PhrasePlan? typedPlan;
+
+    /// <summary>True while the microphone is on for the script.</summary>
     [ObservableProperty]
     public partial bool IsListening { get; set; }
 
-    /// <summary>What is being listened for, beside the listening sign.</summary>
+    /// <summary>True while the script listens: the listening panel is open, with or without a microphone.</summary>
+    [ObservableProperty]
+    public partial bool IsListenPanelOpen { get; set; }
+
+    /// <summary>What is being listened for.</summary>
     [ObservableProperty]
     public partial string ListeningText { get; set; } = "";
+
+    /// <summary>Whether the microphone is on, or why not.</summary>
+    [ObservableProperty]
+    public partial string MicrophoneText { get; set; } = "";
+
+    /// <summary>The script's phrases, as buttons that send a phrase as if heard; empty when any words are heard.</summary>
+    public ObservableCollection<string> ListenPhrases { get; } = new();
+
+    /// <summary>The latest phrases sent to the script, newest first, each marked 🎤 (heard) or ⌨ (entered).</summary>
+    public ObservableCollection<string> HeardPhrases { get; } = new();
+
+    /// <summary>A phrase typed in the panel, sent with Enter.</summary>
+    [ObservableProperty]
+    public partial string ListenEntryText { get; set; } = "";
+
+    /// <summary>Why the last typed phrase was not sent, or "".</summary>
+    [ObservableProperty]
+    public partial string ListenEntryError { get; set; } = "";
 
     /// <summary>False while the app speaks or plays a sound, so the app does not hear itself.</summary>
     private bool AppIsQuiet() => !platform.Speech.IsSpeaking && 0 == Volatile.Read(ref soundsPlaying);
@@ -30,26 +62,37 @@ public sealed partial class MainViewModel
     private void StartListening(IReadOnlyList<string>? phrases)
     {
         StopListening();
-        if (platform.Listener is not { } listener)
-        {
-            Append("[The script asked to listen, but listening needs the app on a Windows, Mac, or Linux computer.]\n");
-            return;
-        }
         IRunnerConnection? target = connection;
         if (target is null)
         {
             return;
         }
         int current = Interlocked.Increment(ref listening);
-        IsListening = true;
-        ListeningText = phrases is null ? "Listening" : "Listening for: " + string.Join(", ", phrases);
+        ListeningText = phrases is null ? "Listening for any words" : "Listening for: " + string.Join(", ", phrases);
         Append("[" + ListeningText + "]\n");
+        ListenPhrases.Clear();
+        foreach (string phrase in phrases ?? Array.Empty<string>())
+        {
+            ListenPhrases.Add(phrase);
+        }
+        HeardPhrases.Clear();
+        ListenEntryText = "";
+        ListenEntryError = "";
+        typedPlan = phrases is null ? null : new PhrasePlan(phrases, _ => true);
+        IsListenPanelOpen = true;
+        if (platform.Listener is not { } listener)
+        {
+            MicrophoneText = "This device cannot listen. Click a phrase or type one below.";
+            return;
+        }
+        IsListening = true;
+        MicrophoneText = "🎤 The microphone is on. Speech is recognized on this computer.";
         _ = Task.Run(async () =>
         {
             try
             {
                 await listener.StartAsync(phrases,
-                    heard: phrase => ui.Post(() => Deliver(target, current, phrase)),
+                    heard: phrase => ui.Post(() => Deliver(target, current, phrase, typed: false)),
                     notice: text => ui.Post(() => { Append("[Listening: " + text + "]\n"); ShowOutput(); }),
                     isQuiet: AppIsQuiet);
                 if (current != Volatile.Read(ref listening))
@@ -64,6 +107,7 @@ public sealed partial class MainViewModel
                     if (current == Volatile.Read(ref listening))
                     {
                         IsListening = false;
+                        MicrophoneText = "The microphone is off: " + error.Message + " Click a phrase or type one below.";
                     }
                     Append("[Could not listen: " + error.Message + "]\n");
                     ShowOutput();
@@ -72,15 +116,57 @@ public sealed partial class MainViewModel
         });
     }
 
+    /// <summary>A phrase button: sends that phrase as if it had been heard.</summary>
+    [RelayCommand]
+    private void SendPhrase(string phrase)
+    {
+        if (connection is { } target && IsListenPanelOpen)
+        {
+            Deliver(target, Volatile.Read(ref listening), phrase, typed: true);
+        }
+    }
+
+    /// <summary>
+    /// The panel's entry box: sends what was typed as if it had been heard. With phrases, it must match one of them
+    /// (capitals and punctuation do not matter), as the recognizer only ever hears those.
+    /// </summary>
+    [RelayCommand]
+    private void SendListenEntry()
+    {
+        string text = ListenEntryText.Trim();
+        if (0 == text.Length || connection is not { } target || !IsListenPanelOpen)
+        {
+            return;
+        }
+        IReadOnlyList<string> phrases = typedPlan is null ? new[] { text } : typedPlan.Match(text);
+        if (0 == phrases.Count)
+        {
+            ListenEntryError = $"\"{text}\" is not one of the phrases.";
+            return;
+        }
+        ListenEntryError = "";
+        ListenEntryText = "";
+        foreach (string phrase in phrases)
+        {
+            Deliver(target, Volatile.Read(ref listening), phrase, typed: true);
+        }
+    }
+
     /// <summary>Shows the phrase and sends it to the script, if it is still listening in the same run.</summary>
-    private void Deliver(IRunnerConnection target, int which, string phrase)
+    private void Deliver(IRunnerConnection target, int which, string phrase, bool typed)
     {
         if (which != Volatile.Read(ref listening) || !ReferenceEquals(target, connection) || !IsRunning)
         {
             return;
         }
-        Append("🎤 " + phrase + "\n");
+        string shown = (typed ? "⌨ " : "🎤 ") + phrase;
+        Append(shown + "\n");
         ShowOutput();
+        HeardPhrases.Insert(0, shown);
+        while (HeardShown < HeardPhrases.Count)
+        {
+            HeardPhrases.RemoveAt(HeardPhrases.Count - 1);
+        }
         _ = SendHeardAsync(target, phrase);
     }
 
@@ -99,6 +185,8 @@ public sealed partial class MainViewModel
     private void StopListening()
     {
         Interlocked.Increment(ref listening);
+        IsListenPanelOpen = false;
+        typedPlan = null;
         if (IsListening)
         {
             IsListening = false;

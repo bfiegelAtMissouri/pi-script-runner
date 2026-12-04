@@ -177,9 +177,16 @@ laptop.
 
 When a script calls `listen.start()` ([runner-io.md](runner-io.md#listening)), the app turns on the computer's
 default microphone and recognizes speech on the computer with Vosk, an offline recognizer: no audio leaves the
-computer. A red **🎤 Listening for: ...** sign beside the status shows while the microphone is on, and each phrase
-heard appears in the output (🎤 go forward) as it is sent to the script. Listening stops when the script calls
-`listen.stop()`, when the run ends, and on **Stop** or **Disconnect**.
+computer. While the script listens, a listening panel (with a red border) opens above the output. It shows the
+phrases listened for, whether the microphone is on, and the latest phrases sent to the script. Each phrase heard
+also appears in the output (🎤 go forward) as it is sent to the script. Listening stops when the script calls
+`listen.stop()`, when the run ends, and on **Stop** or **Disconnect**; the panel closes then.
+
+The panel can also send a phrase as if it had been heard, which is handy for testing a script quietly, in a noisy
+room, or without a microphone: click one of the phrase buttons, or type a phrase in the panel's box and press
+Enter. A typed phrase must be one of the script's phrases (capitals and punctuation do not matter), since the
+recognizer only ever hears those; with `listen.start()` and no phrases, any text is sent. Entered phrases appear as
+⌨ go forward.
 
 - **The speech model:** the first time a script listens, the app downloads Vosk's small US English model (about
   40 MB, Apache 2.0 license) from alphacephei.com into its data folder (`speech` beside `settings.json`) and uses
@@ -189,7 +196,8 @@ heard appears in the output (🎤 go forward) as it is sent to the script. Liste
   nothing.
 - **The app's own sound:** listening pauses while the app speaks a `say()` or plays a `play()` sound, and for 0.4
   seconds after, so the app does not hear itself.
-- **Android:** the Android app does not listen; a script that asks is told so in the output.
+- **Android:** the Android app does not use the microphone; the panel opens without it, so phrases can still be
+  clicked or typed.
 
 ### Local functions
 
