@@ -113,6 +113,18 @@ public sealed class SshRunnerConnection : IRunnerConnection
         return Task.CompletedTask;
     }
 
+    public Task SendKeysAsync(string keys, CancellationToken cancellationToken = default)
+    {
+        ShellStream? current = shell;
+        if (!running || current is null)
+        {
+            throw new RunnerException("No script is running.");
+        }
+        current.Write(keys);            // the Pi's terminal echoes them and handles Backspace
+        current.Flush();
+        return Task.CompletedTask;
+    }
+
     /// <summary>Longest reply sent as typed input; a terminal accepts at most 4095 characters per line.</summary>
     private const int LongestReplyLine = 1000;
     private int replyFiles;

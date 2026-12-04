@@ -2,6 +2,8 @@
 
 `runner_io` lets a script send speech, sounds, images, graphs, and drawings to the Script Runner app that started
 it. The app uploads it with every script, next to it, so it is always importable and always the app's own version.
+The same module works on a CircuitPython board (an Adafruit Feather) run from the app; see
+[feather.md](feather.md#what-runner_io-does-on-the-board) for the differences there.
 
 ```python
 from runner_io import say, play, show, plot, draw

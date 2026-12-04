@@ -48,7 +48,7 @@ public sealed class OutputParser
     {
         get
         {
-            string text = pending.ToString().Replace("\r", "", StringComparison.Ordinal);
+            string text = TerminalText.Render(pending.ToString());
             int at = text.IndexOf('@');
             if (0 <= at)
             {
@@ -99,7 +99,7 @@ public sealed class OutputParser
     /// </summary>
     public TextItem? CommitPartial()
     {
-        string text = pending.ToString().Replace("\r", "", StringComparison.Ordinal);
+        string text = TerminalText.Render(pending.ToString());
         if (0 == text.Length || text.Contains('@'))
         {
             return null;
@@ -134,13 +134,23 @@ public sealed class OutputParser
         }
     }
 
-    private static void ParseLine(string line, List<OutputItem> items)
+    /// <summary>
+    /// When true, a line that is only a tuple of numbers, such as "(1.5, 20, -3)", is also added to the graph, as Mu
+    /// Editor's plotter does (CircuitPython guides print values this way). The numbers are named "value 1", "value 2".
+    /// </summary>
+    public bool PlotTuples { get; init; }
+
+    private void ParseLine(string line, List<OutputItem> items)
     {
-        line = line.TrimEnd('\r');             // terminals (SSH mode) end lines with \r\n
+        line = TerminalText.Render(line.TrimEnd('\r'));    // terminals end lines with \r\n, and may redraw them
         int at = line.IndexOf(Protocol.Tag, StringComparison.Ordinal);
         if (at < 0)
         {
             items.Add(new TextItem(line + "\n"));
+            if (PlotTuples && ReadTuple(line) is { } tuple)
+            {
+                items.Add(tuple);
+            }
             return;
         }
         if (0 < at)
@@ -179,11 +189,39 @@ public sealed class OutputParser
                 break;
             case "reply":
             case "reply-file":
-                break;                          // an answer sent to the script, echoed by the terminal: not shown
+            case "heard":
+                break;                          // sent to the script, and echoed by some terminals: not shown
             default:
                 items.Add(new TextItem(line + "\n"));
                 break;
         }
+    }
+
+    /// <summary>A line such as "(1.5, 20, -3)" as values named "value 1", "value 2", ..., or null.</summary>
+    internal static PlotItem? ReadTuple(string line)
+    {
+        string text = line.Trim();
+        if (text.Length < 3 || '(' != text[0] || ')' != text[^1])
+        {
+            return null;
+        }
+        string[] parts = text[1..^1].Split(',');
+        if (1 < parts.Length && 0 == parts[^1].Trim().Length)
+        {
+            parts = parts[..^1];                // a one-value tuple: "(5,)"
+        }
+        var values = new List<KeyValuePair<string, double>>();
+        foreach (string part in parts)
+        {
+            if (!double.TryParse(part.Trim(), System.Globalization.NumberStyles.Float,
+                                 System.Globalization.CultureInfo.InvariantCulture, out double value) ||
+                !double.IsFinite(value))
+            {
+                return null;
+            }
+            values.Add(new($"value {values.Count + 1}", value));
+        }
+        return new PlotItem(values);
     }
 
     /// <summary>A listen message's phrases (null for any words), or null when it is not a valid message.</summary>

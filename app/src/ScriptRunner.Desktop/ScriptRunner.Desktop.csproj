@@ -16,6 +16,8 @@
     <PackageReference Include="System.Speech" Version="$(SystemSpeechVersion)" />
     <!-- The microphone, for runner_io's listen (PortAudio, with native libraries for each system). -->
     <PackageReference Include="PortAudioSharp2" Version="$(PortAudioSharpVersion)" />
+    <!-- The Feather's USB serial connection. -->
+    <PackageReference Include="System.IO.Ports" Version="$(SystemIOPortsVersion)" />
   </ItemGroup>
 
   <Import Project="..\VoskNative.targets" />

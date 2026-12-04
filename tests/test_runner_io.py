@@ -246,5 +246,47 @@ class ListenTests(unittest.TestCase):
         self.assertIn("only when the script runs from the Script Runner app", errors.getvalue())
 
 
+class BoardTests(unittest.TestCase):
+    """On a CircuitPython board, heard phrases and remote_execute() answers arrive as lines on the USB serial."""
+
+    def setUp(self):
+        self.incoming = []
+        self.serial = runner_io._Serial()
+        self.serial._available = lambda: bool(self.incoming)
+        self.serial._read = lambda: self.incoming.pop(0)
+        self.saved = (runner_io._BOARD, runner_io._serial)
+        runner_io._BOARD, runner_io._serial = True, self.serial
+
+    def tearDown(self):
+        runner_io._BOARD, runner_io._serial = self.saved
+
+    def send(self, text):
+        self.incoming.extend(text)
+
+    def test_heard_and_answers_share_the_serial(self):
+        listen = runner_io.Listener()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            listen.start(["go", "stop"])
+            self.assertIsNone(listen.heard())
+            self.send("@@runner heard go\rtyped text\r@@runner heard stop\r")
+            self.assertEqual(["go", "stop", None], [listen.heard(), listen.heard(), listen.heard()])
+            # A phrase heard during a call waits for heard(); an answer to another call is skipped.
+            self.send('@@runner reply {"id": 99, "ok": true, "value": 0}\r@@runner heard go\r')
+            call_id = runner_io._next_call_id[0] + 1
+            self.send('@@runner reply {"id": %d, "ok": true, "value": [1, 2]}\r' % call_id)
+            self.assertEqual([1, 2], runner_io.remote_execute("detect", 0.5))
+            self.assertEqual("go", listen.heard())
+            self.send('@@runner reply {"id": %d, "ok": false, "error": "boom"}\r' % (call_id + 1))
+            with self.assertRaisesRegex(runner_io.RemoteExecutionError, "boom"):
+                runner_io.remote_execute("bad")
+            # start() forgets phrases heard before it.
+            self.send("@@runner heard go\r")
+            listen.start(["go"])
+            self.assertIsNone(listen.heard())
+        self.assertIn('@@runner listen {"phrases": ["go", "stop"]}', out.getvalue())
+        self.assertIn('@@runner call {"id": %d, "function": "detect", "args": [0.5]}' % call_id, out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

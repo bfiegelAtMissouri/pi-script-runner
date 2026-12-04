@@ -1,3 +1,5 @@
+using ScriptRunner.Core;
+
 namespace ScriptRunner.App.Services;
 
 /// <summary>Speaks text for runner_io.say(). Calls are queued and spoken in order.</summary>
@@ -37,10 +39,12 @@ public interface ISecretStore
 
 /// <summary>
 /// What each platform's app (desktop or Android) provides to the shared user interface. <paramref name="Listener"/>
-/// is null where the app cannot listen (Android).
+/// is null where the app cannot listen, and <paramref name="Feather"/> where it cannot connect to a Feather by USB
+/// (Android). <paramref name="HasKeyboard"/> is true where typing goes straight into the output (a console);
+/// otherwise there is an input box.
 /// </summary>
 public sealed record PlatformServices(ISpeechService Speech, IAudioService Audio, ISecretStore Secrets, string SettingsFolder,
-                                      ISpeechListener? Listener = null);
+                                      ISpeechListener? Listener = null, IFeatherFinder? Feather = null, bool HasKeyboard = false);
 
 /// <summary>Used where a platform has no implementation: does nothing.</summary>
 public sealed class NoSpeech : ISpeechService

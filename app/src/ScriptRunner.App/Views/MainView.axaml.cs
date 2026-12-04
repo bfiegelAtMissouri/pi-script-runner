@@ -15,6 +15,9 @@ public partial class MainView : UserControl
     {
         InitializeComponent();
         DropArea.AddHandler(DragDrop.DropEvent, OnDrop);
+        // The output is a console: keys typed in it go to the program (or the Feather's >>> prompt).
+        OutputBox.AddHandler(KeyDownEvent, OnConsoleKeyDown, RoutingStrategies.Tunnel);
+        OutputBox.AddHandler(TextInputEvent, OnConsoleTextInput, RoutingStrategies.Tunnel);
         OutputBox.PropertyChanged += (_, e) =>
         {
             if (TextBox.TextProperty == e.Property)
@@ -465,5 +468,62 @@ public partial class MainView : UserControl
         await top.Clipboard.SetTextAsync(await File.ReadAllTextAsync(file));
         ViewModel.SettingsError = "";
         ViewModel.StatusText = "Copied " + Path.GetFileName(file);
+    }
+
+    // ---- console ------------------------------------------------------------------------------------------
+
+    private bool ConsoleIsOn => DataContext is MainViewModel { HasConsole: true, CanType: true };
+
+    private void OnConsoleTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (ConsoleIsOn && !string.IsNullOrEmpty(e.Text))
+        {
+            ViewModel.SendKeys(e.Text);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Keys that are not text: Enter, Backspace, Tab, the arrows, Home and End (as a terminal sends them), Ctrl+C
+    /// (stops the program, unless text is selected to copy), Ctrl+D, and Ctrl+V (pastes into the program).
+    /// </summary>
+    private async void OnConsoleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!ConsoleIsOn)
+        {
+            return;
+        }
+        bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        string? keys = (e.Key, control) switch
+        {
+            (Key.Enter, false) => "\r",
+            (Key.Back, false) => "\b",
+            (Key.Tab, false) => "\t",
+            (Key.Up, false) => "\x1b[A",
+            (Key.Down, false) => "\x1b[B",
+            (Key.Right, false) => "\x1b[C",
+            (Key.Left, false) => "\x1b[D",
+            (Key.Home, false) => "\x1b[H",
+            (Key.End, false) => "\x1b[F",
+            (Key.C, true) when string.IsNullOrEmpty(OutputBox.SelectedText) => "\x03",
+            (Key.D, true) => "\x04",
+            _ => null,
+        };
+        if (keys is not null)
+        {
+            e.Handled = true;
+            ViewModel.SendKeys(keys);
+            return;
+        }
+        if (Key.V == e.Key && control)
+        {
+            e.Handled = true;
+            IClipboard? clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            string? text = clipboard is null ? null : await clipboard.TryGetTextAsync();
+            if (!string.IsNullOrEmpty(text))
+            {
+                ViewModel.Paste(text);
+            }
+        }
     }
 }

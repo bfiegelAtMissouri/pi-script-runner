@@ -24,7 +24,8 @@ public sealed partial class MainViewModel
 
     public bool HasRunRecord => recordStarted is not null;
 
-    private void StartRecord(ConnectionSettings target, string script, IReadOnlyList<string> arguments)
+    /// <param name="target">Where the run is, as a line of the heading, for example "Robot:    10.0.0.5 (user pi)".</param>
+    private void StartRecord(string target, string script, IReadOnlyList<string> arguments)
     {
         recordLines.Clear();
         recordPartial.Clear();
@@ -34,7 +35,7 @@ public sealed partial class MainViewModel
         var heading = new StringBuilder();
         heading.AppendLine("Script Runner run");
         heading.AppendLine($"Started:  {recordStarted:yyyy-MM-dd HH:mm:ss}");
-        heading.AppendLine($"Robot:    {target.Host} (user {target.User})");
+        heading.AppendLine(target);
         heading.AppendLine($"Script:   {script}");
         if (0 < arguments.Count)
         {

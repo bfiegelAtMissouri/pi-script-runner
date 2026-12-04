@@ -21,8 +21,13 @@ needs. Each Run first reads your files again, so changes you saved in your edito
 
 ## Type input
 
-When your script calls `input()`, type your answer in the box under the output and press **Enter**. The prompt and
-your answer appear on the same line.
+When your script calls `input()`, click in the output, type your answer, and press **Enter**. Your answer appears
+after the prompt, as in a terminal. On Android, type in the box under the output instead.
+
+## Feather (CircuitPython)
+
+On Windows and Mac, the app also runs scripts on an Adafruit Feather plugged in by USB: choose **Feather (USB)** at
+the top left, add your file, and press **Run**. See [feather.md](feather.md).
 
 ## Stop a script
 
@@ -108,6 +113,8 @@ when you press Stop (motors off, camera closed, sensors stopped).
 | `remote/robot_detect.py` | Looking around with YOLO object detection run on the laptop, saying what it sees (add `robot_api.py`, and `remote_vision.py` with **Local** checked) | Sphero RVR, Pi camera; Ultralytics on the laptop |
 | `robot_api/sensor_check.py` | The Robot API: reading the distance and ambient light and showing the distance on the OLED (add `robot_api.py` with it) | Sphero RVR, Qwiic VL53L1X, Qwiic OLED |
 | `robot_api/square_tour.py` | The Robot API: driving a square with colored lights, then at each corner reading the floor color and distance, showing a photo, and saying what it found (add `robot_api.py` with it) | Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED |
+| `feather/feather_hello.py` | Running on a Feather: `input()` typed in the output, `say()`, and a graph from `print((a, b))` tuples, as in Mu Editor's plotter (choose **Feather (USB)**) | Adafruit Feather with CircuitPython 7 or newer |
+| `feather/feather_voice_color.py` | Listening on the laptop while the Feather keeps working: say a color and the screen turns that color (choose **Feather (USB)**) | A computer with a microphone; Adafruit Feather with a built-in screen (ESP32-S3 TFT) |
 
 The robot examples time their drives with their own loop rather than the SDK's `drive_forward_seconds`, whose
 timer can fail to stop when a drive starts within a few seconds of the end of a minute.

@@ -68,6 +68,28 @@ public sealed class ConnectionTests
         Assert.Contains("has changed", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Keys typed in the console reach input() one at a time; the Pi's terminal echoes them and handles Backspace.</summary>
+    [Fact]
+    public async Task SshConsoleKeysReachInput()
+    {
+        ConnectionSettings? settings = SshSettings();
+        Assert.SkipWhen(settings is null, "SCRIPT_RUNNER_TEST_SSH_* environment variables are not set");
+        await using var connection = new SshRunnerConnection(settings!, new MemoryHostKeys());
+        var log = new EventLog(connection);
+        await connection.StartAsync(new[] { Script("ask.py", "name = input('Name? ')\nprint('GOT [' + name + ']')\n") }, "ask.py",
+            cancellationToken: TestContext.Current.CancellationToken);
+        await log.WaitForOutputAsync("Name? ");
+        foreach (string keys in new[] { "A", "m", "\x7f", "y", "\r" })
+        {
+            await connection.SendKeysAsync(keys, TestContext.Current.CancellationToken);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+        }
+        await log.WaitForExitAsync(TimeSpan.FromSeconds(15));
+        Assert.Contains("GOT [Ay]", log.Output, StringComparison.Ordinal);
+        string shown = string.Concat(new OutputParser().Feed(log.Output).OfType<TextItem>().Select(item => item.Text));
+        Assert.Contains("Name? Ay\n", shown, StringComparison.Ordinal);
+    }
+
     /// <summary>Arguments that a shell would change if they were not quoted: spaces, quotes, $, ;, *, and \.</summary>
     private static readonly string[] AwkwardArguments = { "2.0", "--simulate", "two words", "it's", "say \"hi\"", "$HOME;ls *", "back\\slash", "" };
 

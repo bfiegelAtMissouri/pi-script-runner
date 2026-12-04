@@ -44,6 +44,10 @@ With the app, a script can also call Python functions that run on the laptop:
 
 The functions are in .py files added in the app with "Local" checked. See remote_execute().
 
+On a CircuitPython board (an Adafruit Feather run from the app's Feather connection), the same functions work: the
+app copies this file to the board's CIRCUITPY drive, and heard phrases and remote_execute() answers arrive on the
+USB serial connection. A script that listens should not also use input(), since both read from that connection.
+
 On a computer, install this module (pip install runner-io, from this project; see docs/runner-io.md) so editors
 such as VS Code can complete these names and show this help. Scripts still run on the Pi, where the app or the
 runner provides the module.
@@ -53,18 +57,106 @@ import math
 import os
 import sys
 import time
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+try:
+    from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+except ImportError:                     # CircuitPython has no typing module; the annotations are not evaluated there
+    pass
 
 __version__ = "2026.12.03"
 __all__ = ["say", "play", "show", "plot", "draw", "Drawing", "listen", "Listener", "remote_execute", "shared_runner_file", "RemoteExecutionError"]
 
 TAG = "@@runner "
 
+_BOARD = getattr(sys.implementation, "name", "") in ("circuitpython", "micropython")
+"""True on a CircuitPython (or MicroPython) board, where the app talks to the script over USB serial."""
+
+
+def _monotonic() -> float:
+    if hasattr(time, "monotonic"):
+        return time.monotonic()
+    return time.ticks_ms() / 1000.0                     # MicroPython
+
 
 def _send(kind: str, value: object) -> None:
     text = str(value).replace("\r", " ").replace("\n", " ")
+    if _BOARD:
+        print("%s%s %s" % (TAG, kind, text))
+        return
     sys.stdout.write("%s%s %s\n" % (TAG, kind, text))
     sys.stdout.flush()
+
+
+class _Serial:
+    """
+    On a board: the lines the app sends (heard phrases, remote_execute() answers), read from the USB serial
+    connection without waiting. Lines are kept until asked for by their start, so a phrase heard during a
+    remote_execute() call waits for listen.heard().
+    """
+    _MOST_LINES = 50
+
+    def __init__(self) -> None:
+        self._partial = ""
+        self._lines = []                                # type: List[str]
+        self._poller = None
+
+    def _available(self) -> bool:
+        try:
+            import supervisor                           # CircuitPython
+            return 0 < supervisor.runtime.serial_bytes_available
+        except (ImportError, AttributeError):
+            pass
+        if self._poller is None:                        # MicroPython
+            import select
+            self._poller = select.poll()
+            self._poller.register(sys.stdin, select.POLLIN)
+        return bool(self._poller.poll(0))
+
+    def _read(self) -> str:
+        return sys.stdin.read(1)
+
+    def take(self, start: str) -> Optional[str]:
+        """The rest of the oldest line that begins with start, or None when there is none yet."""
+        while self._available():
+            character = self._read()
+            if not character:
+                break
+            if character in "\r\n":
+                if self._partial:
+                    self._lines.append(self._partial)
+                    if self._MOST_LINES < len(self._lines):
+                        del self._lines[0]              # typed lines nobody reads must not fill the memory
+                self._partial = ""
+            else:
+                self._partial += character
+        for index, line in enumerate(self._lines):
+            if line.startswith(start):
+                del self._lines[index]
+                return line[len(start):]
+        return None
+
+    def drop(self, start: str) -> None:
+        self.take("\x00")                               # reads what has arrived
+        self._lines = [line for line in self._lines if not line.startswith(start)]
+
+
+_serial = _Serial()
+
+
+def _expand(path: str) -> str:
+    return path if _BOARD else os.path.expanduser(path)
+
+
+def _open(path: str, mode: str):
+    try:
+        if _BOARD:
+            return open(path, mode)
+        return open(path, mode, encoding="utf-8", newline="\n") if "w" in mode else open(path, mode, encoding="utf-8")
+    except OSError as error:
+        if _BOARD and "w" in mode:
+            raise OSError("%s cannot be written: while the board is plugged into the laptop, only the laptop can "
+                          "change files on CIRCUITPY (%s)" % (path, error))
+        raise
 
 
 def say(text: object) -> None:
@@ -125,7 +217,7 @@ def plot(*values: float, **named_values: float) -> None:
 # The app (ScriptRunner.Core/ScriptDrawing.cs) draws the same messages the same way; its saved SVG is the same,
 # character for character, as save_svg() writes here.
 
-_COLOR_NAMES = frozenset("""
+_COLOR_NAMES = set("""
 aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood
 cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray
 darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
@@ -444,8 +536,8 @@ class Drawing:
         Inputs:  path - the file, for example "/tmp/map.svg"; a name without a folder is saved next to the script
         Returns: the path, so show(draw.save_svg("/tmp/map.svg")) sends it to the laptop too
         """
-        path = os.path.expanduser(path)
-        with open(path, "w", encoding="utf-8", newline="\n") as file:
+        path = _expand(path)
+        with _open(path, "w") as file:
             file.write(self.svg())
         return path
 
@@ -458,16 +550,19 @@ class Drawing:
                  when the Pi restarts.
         Returns: the path
         """
-        path = os.path.expanduser(path)
-        folder = os.path.dirname(path)
+        path = _expand(path)
+        folder = "" if _BOARD else os.path.dirname(path)
         if folder:
             os.makedirs(folder, exist_ok=True)
         contents = {"format": _FILE_FORMAT, "version": 1,
                     "canvas": {"bounds": None if self._bounds is None else list(self._bounds), "grid": self._grid,
                                "background": self._background},
                     "shapes": self._shapes}
-        with open(path, "w", encoding="utf-8", newline="\n") as file:
-            json.dump(contents, file, indent=1)
+        with _open(path, "w") as file:
+            if _BOARD:
+                json.dump(contents, file)               # no indent on CircuitPython
+            else:
+                json.dump(contents, file, indent=1)
             file.write("\n")
         return path
 
@@ -481,8 +576,8 @@ class Drawing:
         The canvas() settings come back too, and named shapes keep their names, so drawing "robot" again replaces
         the loaded robot.
         """
-        path = os.path.expanduser(path)
-        with open(path, encoding="utf-8") as file:
+        path = _expand(path)
+        with _open(path, "r") as file:
             try:
                 contents = json.load(file)
             except ValueError:
@@ -779,7 +874,7 @@ class Listener:
                 raise ValueError("phrases must hold at least one phrase (or leave it out to hear any words)")
         self._clear()
         self._listening = True
-        if _HEARD_FOLDER_VARIABLE not in os.environ:
+        if not _BOARD and _HEARD_FOLDER_VARIABLE not in os.environ:
             sys.stderr.write("listen: phrases are heard only when the script runs from the Script Runner app\n")
         _send("listen", json.dumps({"phrases": wanted}))
 
@@ -790,6 +885,11 @@ class Listener:
         Returns: the oldest phrase heard and not yet returned, or None when there is none. Phrases wait in
                  order, so two said quickly between calls are both returned, one per call.
         """
+        if _BOARD:
+            while True:
+                phrase = _serial.take(TAG + "heard ")
+                if phrase is None or phrase.strip():
+                    return None if phrase is None else phrase.strip()
         folder = self._folder()
         try:
             names = sorted(name for name in os.listdir(folder) if name.endswith(".txt"))
@@ -813,12 +913,12 @@ class Listener:
         Inputs:  timeout - the longest to wait, in seconds, or None to wait until a phrase is heard
         Returns: the phrase, or None if none was heard in time
         """
-        end = None if timeout is None else time.monotonic() + _number(timeout, "timeout")
+        end = None if timeout is None else _monotonic() + _number(timeout, "timeout")
         while True:
             phrase = self.heard()
             if phrase is not None:
                 return phrase
-            if end is not None and end <= time.monotonic():
+            if end is not None and end <= _monotonic():
                 return None
             time.sleep(0.05)
 
@@ -835,6 +935,9 @@ class Listener:
 
     def _clear(self) -> None:
         """Forgets phrases heard before this start()."""
+        if _BOARD:
+            _serial.drop(TAG + "heard ")
+            return
         folder = self._folder()
         try:
             names = os.listdir(folder)
@@ -882,8 +985,18 @@ def remote_execute(function_name: str, *args: Any) -> Any:
     _next_call_id[0] += 1
     call_id = _next_call_id[0]
     request = json.dumps({"id": call_id, "function": str(function_name), "args": list(args)})
-    sys.stdout.write("%scall %s\n" % (TAG, request))
-    sys.stdout.flush()
+    _send("call", request)
+    while _BOARD:
+        text = _serial.take(TAG + "reply ")
+        if text is None:
+            time.sleep(0.01)
+            continue
+        reply = json.loads(text)
+        if call_id != reply.get("id"):
+            continue
+        if reply.get("ok"):
+            return reply.get("value")
+        raise RemoteExecutionError(reply.get("error", "%s failed on the laptop." % function_name))
     while True:
         line = sys.stdin.readline()
         if not line:

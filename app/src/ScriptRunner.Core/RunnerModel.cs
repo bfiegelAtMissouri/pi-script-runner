@@ -58,6 +58,12 @@ public interface IRunnerConnection : IAsyncDisposable
     Task SendInputAsync(string line, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Sends keys as they are typed in the console (Enter is "\r"), without adding a newline. The terminal or board
+    /// echoes what it reads.
+    /// </summary>
+    Task SendKeysAsync(string keys, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Sends a remote_execute() reply (one line of JSON) to the script, without showing it as typed input. A reply
     /// too long for one terminal line is sent as a file next to the script.
     /// </summary>

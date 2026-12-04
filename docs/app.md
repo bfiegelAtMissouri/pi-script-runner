@@ -2,7 +2,8 @@
 
 The Script Runner app runs a Python script on a Raspberry Pi: it uploads the script and its files, shows its output
 live, sends typed input, stops it with Ctrl+C, and speaks, plays, shows, graphs, and draws what the script sends with
-`runner_io`. It connects over SSH, signing in with the Pi account's user name and password, so the Pi needs nothing
+`runner_io`. On Windows and Mac it can also run scripts on a CircuitPython board such as an Adafruit Feather,
+plugged in by USB ([feather.md](feather.md)). It connects over SSH, signing in with the Pi account's user name and password, so the Pi needs nothing
 beyond SSH and Python 3, which Raspberry Pi OS has ([installation.md](installation.md)). An update to the app needs
 no change on the Pis.
 
@@ -35,7 +36,8 @@ the app cannot reach the Pi.
    **Examples** (beside **Settings**) lists the examples built into the app: **Use** puts an example's files in the
    list, ready to run, and **Copy to a folder…** saves them where you choose and adds those copies, so you can change
    them in your editor.
-4. Press **Run**. Type input for `input()` in the box at the bottom and press Enter.
+4. Press **Run**. To answer `input()`, click in the output and type, then press Enter (on Android, type in the box
+   at the bottom). See [The console](#the-console).
 
    Each Run first reads the added files again and uses the ones that changed, so edits saved in another editor
    (VS Code, Thonny) are what runs; the output's first line names the files that changed. **Reload files** does the
@@ -73,6 +75,23 @@ did not end); and the RVR's battery level. Lines that need attention start with 
 Each run is stopped automatically after the time limit in **Settings**: 300 seconds unless you change it, or 0 for
 no limit. If a script cannot be confirmed stopped after the last step, the app stops waiting for it and says so,
 rather than staying in "Stopping".
+
+### The console
+
+On Windows and Mac, the output area is a console: click in it and type, and each key goes to the running script as
+it is typed. The Pi's terminal (or the Feather) shows what was typed, and Backspace works as in a terminal. Ctrl+C
+stops the script (with text selected, it copies instead), and Ctrl+V pastes. With a Feather, the console also
+reaches its `>>>` prompt between runs, with history (Up and Down) and completion (Tab); see
+[feather.md](feather.md#type-in-the-output-the-console). The line under the status says where typed keys go. On
+Android, an input box under the output sends a whole line when you press Enter.
+
+### Feather (USB)
+
+The list at the top left chooses where Run sends scripts: **Raspberry Pi (SSH)** or **Feather (USB)** (Windows and
+Mac). In Feather mode the address and password fields are replaced by the board's name, its CircuitPython version,
+and its serial port, with **Connect** to connect without running anything. The Pi commands row (**Run on Pi**,
+**Check robot**, **Force stop all Python**) is hidden. Everything else works the same way. See
+[feather.md](feather.md).
 
 ### Settings
 
@@ -206,8 +225,8 @@ the new identity, press **Forget saved SSH key** and connect again.
 ## The Sphero RVR firmware warning
 
 When the Sphero RVR SDK thinks the robot's firmware is out of date, it prints "A NEWER VERSION OF FIRMWARE IS
-AVAILABLE" and waits at "Press any key to continue..." before the script can run. In the app, type anything in the
-input box and press Enter to continue.
+AVAILABLE" and waits at "Press any key to continue..." before the script can run. In the app, click in the output,
+type anything, and press Enter to continue.
 
 To stop the warning:
 

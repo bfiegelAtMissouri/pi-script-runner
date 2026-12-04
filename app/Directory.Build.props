@@ -30,5 +30,6 @@
     <SystemSpeechVersion>11.0.0</SystemSpeechVersion>
     <VoskVersion>0.3.38</VoskVersion>
     <PortAudioSharpVersion>1.0.6</PortAudioSharpVersion>
+    <SystemIOPortsVersion>11.0.0</SystemIOPortsVersion>
   </PropertyGroup>
 </Project>

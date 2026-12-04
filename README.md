@@ -2,14 +2,18 @@
 
 Run Python scripts on a Raspberry Pi from the Script Runner app for Windows, macOS, and Android, with live output,
 keyboard input, a working Stop button, and speech, sound, images, graphs, and drawings shown on the user's own
-computer. The app connects to the Pi over SSH, so nothing is installed on the Pi: when the app is updated, students
+computer. On Windows and Mac, the app also runs scripts on a CircuitPython board (an Adafruit Feather) plugged in by
+USB. The app connects to the Pi over SSH, so nothing is installed on the Pi: when the app is updated, students
 install the new release and every robot works with it.
 
 ## Features
 
 - **Add files:** a script plus the sound, image, and helper files it uses, or a built-in example.
 - **Live output:** output appears as it is printed, including `input()` prompts.
-- **Keyboard input:** an input box sends lines to the script's `input()` calls.
+- **Console:** typing in the output sends keys to the script's `input()` calls (an input box on Android), and to a
+  Feather's `>>>` prompt.
+- **Feather (CircuitPython) by USB:** Run copies the files to the board and runs the chosen one; tuples printed as
+  in Mu Editor's plotter are graphed.
 - **Real Stop:** Stop (or Esc) sends Ctrl+C, so the script's `finally:` block runs (for example, to stop a robot's
   motors). Scripts that ignore Ctrl+C are terminated, then forced to quit.
 - **Speech, sound, images, graphs, and drawings:** `say()`, `play()`, `show()`, `plot()`, and `draw` from the
@@ -30,6 +34,7 @@ install the new release and every robot works with it.
 | [docs/app.md](docs/app.md) | The app: installing, using, building, and releasing |
 | [docs/user-guide.md](docs/user-guide.md) | Students running scripts, and the examples |
 | [docs/runner-io.md](docs/runner-io.md) | The `say()`, `play()`, `show()`, `plot()`, and `draw` helper functions |
+| [docs/feather.md](docs/feather.md) | Running scripts on an Adafruit Feather (CircuitPython) plugged in by USB |
 | [docs/installation.md](docs/installation.md) | Getting a Pi ready (nothing to install), and removing the old runner service |
 
 ## Repository layout
@@ -41,7 +46,8 @@ app/                     The Windows, macOS, and Android app (C#, .NET 10, Avalo
 docs/                    Documentation
 examples/                Example scripts, built into the app (rvr/: Sphero RVR; sensors/: camera and Qwiic;
                          drawing/: draw; showcase/: all together; robot_api/: a simple Robot class for student
-                         scripts; remote/: functions that run on the laptop, called with remote_execute())
+                         scripts; remote/: functions that run on the laptop, called with remote_execute();
+                         feather/: CircuitPython boards)
 tests/                   Automated tests for runner_io
 ```
 

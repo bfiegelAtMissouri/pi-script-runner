@@ -53,6 +53,9 @@ public sealed partial class MainViewModel : ViewModelBase
     private readonly SettingsStore settings;
     private readonly StringBuilder committed = new();
     private OutputParser parser = new();
+
+    /// <summary>On the Feather, tuples such as "(1, 2.5)" are plotted too, as Mu Editor does.</summary>
+    private OutputParser NewParser() => new() { PlotTuples = IsFeatherMode };
     private IRunnerConnection? connection;
     private ConnectionSettings? connectionSettings;
 
@@ -69,6 +72,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ReloadBeforeRun = settings.GetBool("reloadBeforeRun", true);
         RememberSecret = settings.GetBool("rememberSecret", false);
         LoadRememberedSecret();
+        LoadFeatherSettings();
         StatusText = "Ready";
         DiagnosticLog.ErrorRecorded += OnErrorRecorded;
         if (DiagnosticLog.TakeUnseenReport() is { } report)
@@ -97,7 +101,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public bool CanRememberSecret => platform.Secrets.IsAvailable;
 
-    public bool CanRun => !IsRunning && !string.IsNullOrWhiteSpace(SelectedScript) && !string.IsNullOrWhiteSpace(Host);
+    public bool CanRun => !IsRunning && !string.IsNullOrWhiteSpace(SelectedScript) && (IsFeatherMode || !string.IsNullOrWhiteSpace(Host));
 
     /// <summary>True while the app has a connection to a Pi open (from the first Run until Disconnect).</summary>
     [ObservableProperty]
@@ -268,8 +272,17 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task RunAsync()
     {
-        ConnectionSettings? wanted = ReadSettings();
-        if (wanted is null)
+        ConnectionSettings? wanted = null;
+        int? featherSeconds = null;
+        if (IsFeatherMode)
+        {
+            featherSeconds = ReadTimeLimit();
+            if (featherSeconds is null)
+            {
+                return;
+            }
+        }
+        else if ((wanted = ReadSettings()) is null)
         {
             return;
         }
@@ -290,28 +303,26 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         try
         {
-            if (connection is null || wanted != connectionSettings)
+            if (featherSeconds is { } seconds)
+            {
+                if (connection is not null && connection is not FeatherConnection)
+                {
+                    await CloseConnectionAsync();
+                }
+                UseFeatherConnection(seconds);
+            }
+            else if (connection is null || wanted != connectionSettings)
             {
                 await CloseConnectionAsync();
-                IRunnerConnection created = new SshRunnerConnection(wanted, settings);
-                // Events from a connection the app has since closed are ignored, so they cannot end a newer run.
-                created.EventReceived += e => ui.Post(() =>
-                {
-                    if (ReferenceEquals(created, connection))
-                    {
-                        OnRunnerEvent(e);
-                    }
-                });
-                connection = created;
+                Adopt(new SshRunnerConnection(wanted!, settings));
                 connectionSettings = wanted;
-                IsConnected = true;
             }
             platform.Speech.StopSpeaking();
             ClearOutput();
             ClearErrorReport();
             ClearPlot();
             ClearDrawing();
-            StartRecord(wanted, SelectedScript!, arguments);
+            StartRecord(wanted is null ? "Board:    Feather (USB)" : $"Robot:    {wanted.Host} (user {wanted.User})", SelectedScript!, arguments);
             if (0 < reloaded.Count)
             {
                 Append("[Reloaded the changed files: " + string.Join(", ", reloaded) + "]\n");
@@ -324,20 +335,57 @@ public sealed partial class MainViewModel : ViewModelBase
             StatusText = "Connecting…";
             IsRunning = true;
             List<RunFile> files = Files.Where(f => !f.IsLocal).Select(f => new RunFile(f.Name, f.Data)).ToList();
-            DiagnosticLog.Write($"Run {SelectedScript}: {wanted}, {files.Count} Pi files, " +
-                                $"{Files.Count(f => f.IsLocal)} local files, time limit {wanted.MaxSeconds} s");
+            DiagnosticLog.Write($"Run {SelectedScript}: {(object?)wanted ?? "Feather"}, {files.Count} files to run with, " +
+                                $"{Files.Count(f => f.IsLocal)} local files, time limit {wanted?.MaxSeconds ?? featherSeconds} s");
             await StartLocalFunctionsAsync(Files.Where(f => f.IsLocal).Select(f => new RunFile(f.Name, f.Data)).ToList());
             StatusText = "Connecting…";
-            await connection.StartAsync(files, SelectedScript!, arguments);
-            SaveRememberedSecret();
+            await connection!.StartAsync(files, SelectedScript!, arguments);
+            UpdateFeatherStatus();
+            if (wanted is not null)
+            {
+                SaveRememberedSecret();
+            }
         }
         catch (RunnerException error)
         {
             IsRunning = false;
             StatusText = "Ready";
             ErrorText = error.Message;
+            UpdateFeatherStatus();
             await StopLocalFunctionsAsync();
         }
+    }
+
+    /// <summary>Makes a new connection the app's connection. Events from a connection the app has since closed are
+    /// ignored, so they cannot end a newer run.</summary>
+    private void Adopt(IRunnerConnection created)
+    {
+        created.EventReceived += e => ui.Post(() =>
+        {
+            if (ReferenceEquals(created, connection))
+            {
+                OnRunnerEvent(e);
+            }
+        });
+        connection = created;
+        IsConnected = true;
+    }
+
+    /// <summary>The Feather's description, or that it is not connected.</summary>
+    private void UpdateFeatherStatus() =>
+        FeatherStatus = connection is FeatherConnection { Board: { } board }
+            ? $"{ShortBoardName(board.Description)} ({board.PortName})"
+            : "Feather: not connected";
+
+    /// <summary>
+    /// "Adafruit CircuitPython 9.2.1 on 2024-11-20; Adafruit Feather ESP32-S3 TFT with ESP32S3" becomes
+    /// "Adafruit Feather ESP32-S3 TFT, CircuitPython 9.2.1".
+    /// </summary>
+    internal static string ShortBoardName(string description)
+    {
+        System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(description,
+            @"CircuitPython (\S+) on [^;]*; (.+?)(?: with \S+)?$");
+        return match.Success ? $"{match.Groups[2].Value}, CircuitPython {match.Groups[1].Value}" : description;
     }
 
     [RelayCommand]
@@ -345,11 +393,11 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         DiagnosticLog.Write("Stop pressed");
         platform.Speech.StopSpeaking();
-        if (connection is null || !IsRunning)
+        if (connection is null || !CanStop)
         {
             return;
         }
-        StatusText = "Stopping…";
+        StatusText = IsRunning ? "Stopping…" : StatusText;
         try
         {
             await connection.StopAsync();
@@ -365,7 +413,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         string line = InputText;
         InputText = "";
-        if (connection is null || !IsRunning)
+        if (connection is null || !CanType)
         {
             return;
         }
@@ -442,9 +490,12 @@ public sealed partial class MainViewModel : ViewModelBase
         await CloseConnectionAsync();
         IsRunning = false;
         StatusText = "Ready";
-        Append(wasRunning
-            ? "\n[Disconnected from the Pi. The script was sent Ctrl+C. If the robot is still moving, use \"Force stop all Python\".]\n"
-            : "\n[Disconnected from the Pi.]\n");
+        bool feather = IsFeatherMode;
+        Append(feather
+            ? wasRunning ? "\n[Disconnected from the Feather. The script was sent Ctrl+C.]\n" : "\n[Disconnected from the Feather.]\n"
+            : wasRunning
+                ? "\n[Disconnected from the Pi. The script was sent Ctrl+C. If the robot is still moving, use \"Force stop all Python\".]\n"
+                : "\n[Disconnected from the Pi.]\n");
         ShowOutput();
     }
 
@@ -562,6 +613,7 @@ public sealed partial class MainViewModel : ViewModelBase
             case NoticeEvent notice:
                 Handle(parser.Flush());
                 Append("[" + notice.Text + "]\n");
+                UpdateFeatherStatus();
                 break;
             case StartedEvent started:
                 StatusText = "Running " + started.FileName;
@@ -579,6 +631,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 IsRunning = false;
                 StatusText = "Ready";
                 StopListening();
+                UpdateFeatherStatus();
                 _ = StopLocalFunctionsAsync();
                 break;
         }
@@ -696,7 +749,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private void ClearOutput()
     {
         committed.Clear();
-        parser = new OutputParser();
+        parser = NewParser();
         OutputText = "";
     }
 
@@ -813,8 +866,10 @@ public sealed partial class MainViewModel : ViewModelBase
             StopListening();
             await StopLocalFunctionsAsync();
             connectionSettings = null;
+            featherSettings = null;
             IsConnected = false;
             await closing.DisposeAsync();
+            UpdateFeatherStatus();
         }
     }
 }

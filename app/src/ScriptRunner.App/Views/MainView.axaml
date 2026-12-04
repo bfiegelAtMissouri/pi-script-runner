@@ -31,16 +31,26 @@
 
     <!-- Connection -->
     <WrapPanel DockPanel.Dock="Top">
-      <TextBox Text="{Binding Host}" PlaceholderText="Pi IP address" Width="160"
+      <!-- Where scripts run: a Raspberry Pi over the network, or a Feather plugged in by USB (desktop only). -->
+      <ComboBox SelectedIndex="{Binding ConnectionIndex}" IsVisible="{Binding CanUseFeather}" IsEnabled="{Binding !IsRunning}"
+                AutomationProperties.Name="Run scripts on" ToolTip.Tip="Where Run sends the script">
+        <ComboBoxItem Content="Raspberry Pi (SSH)" />
+        <ComboBoxItem Content="Feather (USB)" />
+      </ComboBox>
+      <TextBox Text="{Binding Host}" PlaceholderText="Pi IP address" Width="160" IsVisible="{Binding IsPiMode}"
                AutomationProperties.Name="Pi IP address" />
-      <TextBox Text="{Binding Port}" PlaceholderText="Port" Width="72" AutomationProperties.Name="Port" />
-      <TextBox Text="{Binding User}" PlaceholderText="User" Width="100"
+      <TextBox Text="{Binding Port}" PlaceholderText="Port" Width="72" AutomationProperties.Name="Port" IsVisible="{Binding IsPiMode}" />
+      <TextBox Text="{Binding User}" PlaceholderText="User" Width="100" IsVisible="{Binding IsPiMode}"
                AutomationProperties.Name="User name" />
-      <TextBox Text="{Binding Secret}" PlaceholderText="Password" PasswordChar="•" Width="150"
+      <TextBox Text="{Binding Secret}" PlaceholderText="Password" PasswordChar="•" Width="150" IsVisible="{Binding IsPiMode}"
                AutomationProperties.Name="Password" />
       <CheckBox IsChecked="{Binding RememberSecret}" IsVisible="{Binding CanRememberSecret}"
-                Content="Remember (secure storage)" />
-      <Button Content="Forget saved SSH key" Command="{Binding ForgetHostKeyCommand}" />
+                Content="Remember (secure storage)" IsEnabled="{Binding IsPiMode}" />
+      <Button Content="Forget saved SSH key" Command="{Binding ForgetHostKeyCommand}" IsVisible="{Binding IsPiMode}" />
+      <TextBlock Classes="label" Text="{Binding FeatherStatus}" IsVisible="{Binding IsFeatherMode}" />
+      <Button Content="Connect" Command="{Binding ConnectFeatherCommand}" IsVisible="{Binding IsFeatherMode}"
+              IsEnabled="{Binding !IsConnected}"
+              ToolTip.Tip="Connect without running anything, to see what the Feather prints and type at its >>> prompt" />
       <ToggleButton Content="Examples" IsChecked="{Binding IsExamplesOpen}"
                     ToolTip.Tip="Example scripts built into the app, ready to run" />
       <ToggleButton Content="Settings" IsChecked="{Binding IsSettingsOpen}" />
@@ -51,7 +61,7 @@
     <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,8,0,0">
       <StackPanel Spacing="6">
         <TextBlock Text="Settings" FontWeight="SemiBold" FontSize="16" />
-        <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
+        <Grid ColumnDefinitions="Auto,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="10">
           <TextBlock Grid.Row="0" Grid.Column="0" Text="Time limit per run (s)" VerticalAlignment="Center" />
           <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding TimeLimitSeconds}" Width="110"
                    AutomationProperties.Name="Time limit per run in seconds" />
@@ -99,6 +109,12 @@
                    AutomationProperties.Name="Local call time limit in seconds" />
           <TextBlock Grid.Row="7" Grid.Column="2" Text="Longest one remote_execute() call may take on the laptop"
                      VerticalAlignment="Center" Opacity="0.75" TextWrapping="Wrap" />
+
+          <TextBlock Grid.Row="8" Grid.Column="0" Text="Feather serial port" VerticalAlignment="Center" IsVisible="{Binding CanUseFeather}" />
+          <TextBox Grid.Row="8" Grid.Column="1" Text="{Binding FeatherPort}" Width="110" PlaceholderText="automatic"
+                   IsVisible="{Binding CanUseFeather}" AutomationProperties.Name="Feather serial port" />
+          <TextBlock Grid.Row="8" Grid.Column="2" VerticalAlignment="Center" Opacity="0.75" TextWrapping="Wrap" IsVisible="{Binding CanUseFeather}"
+                     Text="Leave blank to find it; otherwise for example COM5 (Windows) or /dev/cu.usbmodem1101 (Mac)" />
         </Grid>
         <TextBlock Text="{Binding ArgumentsLabel}" FontWeight="SemiBold" Margin="0,8,0,0" />
         <TextBox Text="{Binding ScriptArgumentsText}" IsEnabled="{Binding CanSetArguments}"
@@ -224,9 +240,9 @@
     <!-- Run controls -->
     <WrapPanel DockPanel.Dock="Top">
       <Button Content="Run" Classes="accent" Command="{Binding RunCommand}" IsEnabled="{Binding CanRun}" MinWidth="80" />
-      <Button Content="Stop (Esc)" Command="{Binding StopCommand}" IsEnabled="{Binding IsRunning}" MinWidth="90" />
+      <Button Content="Stop (Esc)" Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}" MinWidth="90" />
       <Button Content="Disconnect" Command="{Binding DisconnectCommand}" IsEnabled="{Binding IsConnected}"
-              ToolTip.Tip="Close the connection to the Pi (a running script is stopped first)" />
+              ToolTip.Tip="Close the connection (a running script is stopped first)" />
       <Button Content="Clear output" Command="{Binding ClearCommand}" />
       <Button Content="Save run…" Click="OnSaveRun" IsEnabled="{Binding HasRunRecord}"
               ToolTip.Tip="Save this run's output (with the time of each line), its files, the plot data, and the files it showed, in a new folder" />
@@ -235,7 +251,7 @@
     </WrapPanel>
 
     <!-- Commands on the Pi: each runs on its own connection, so it works even if a script is stuck. -->
-    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8" IsVisible="{Binding IsPiMode}">
       <Button DockPanel.Dock="Right" Content="Force stop all Python" Command="{Binding ForceStopCommand}"
               IsEnabled="{Binding CanSendPiCommand}" Margin="8,0,0,0"
               ToolTip.Tip="Ctrl+C to every Python program you started on the Pi, then force-quit after 2 seconds" />
@@ -263,6 +279,7 @@
         </Border>
       </StackPanel>
       <TextBlock Text="{Binding ErrorText}" Foreground="#C62828" TextWrapping="Wrap" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding ConsoleHint}" Opacity="0.7" TextWrapping="Wrap" IsVisible="{Binding HasConsole}" />
     </StackPanel>
 
     <!-- The Python error a run ended with: where, the line itself, and a hint. -->
@@ -277,9 +294,9 @@
     </Border>
 
     <!-- Input -->
-    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-      <Button DockPanel.Dock="Right" Content="Send" Command="{Binding SendCommand}" IsEnabled="{Binding IsRunning}" Margin="8,0,0,0" />
-      <TextBox Name="InputBox" Text="{Binding InputText}" IsEnabled="{Binding IsRunning}"
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0" IsVisible="{Binding HasInputBox}">
+      <Button DockPanel.Dock="Right" Content="Send" Command="{Binding SendCommand}" IsEnabled="{Binding CanType}" Margin="8,0,0,0" />
+      <TextBox Name="InputBox" Text="{Binding InputText}" IsEnabled="{Binding CanType}"
                PlaceholderText="Type input for your program, then press Enter"
                FontFamily="Consolas, Menlo, monospace" AutomationProperties.Name="Program input">
         <TextBox.KeyBindings>
@@ -322,7 +339,7 @@
       <TextBox Name="OutputBox" Grid.Column="0" Text="{Binding OutputText}" IsReadOnly="True"
                AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas, Menlo, monospace"
                Background="#10141B" Foreground="#E6EDF3"
-               ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Program output" />
+               ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Program output (type here to send keys to the program)" />
       <!-- Files the script showed, one at a time, newest shown when it arrives: pictures as pictures, other files
            as a card with their name, size, and (for text files) their first lines -->
       <Grid Grid.Column="1" Margin="8,0,0,0" Width="360" RowDefinitions="*,Auto,Auto,Auto" IsVisible="{Binding HasShownFiles}">

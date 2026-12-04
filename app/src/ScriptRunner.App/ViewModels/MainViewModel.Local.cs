@@ -108,6 +108,7 @@ public sealed partial class MainViewModel
             if (0 == pendingCalls)
             {
                 await SendHeldInputAsync(source);
+                SendHeldKeys();
             }
         }
     }

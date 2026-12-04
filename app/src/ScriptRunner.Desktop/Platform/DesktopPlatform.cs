@@ -13,13 +13,13 @@ internal static class DesktopPlatform
         var listener = new VoskListener(new PortAudioMicrophone(), new SpeechModelStore(settings));
         if (OperatingSystem.IsWindows())
         {
-            return new PlatformServices(new WindowsSpeech(), new WindowsAudio(), new WindowsCredentialStore(), settings, listener);
+            return new PlatformServices(new WindowsSpeech(), new WindowsAudio(), new WindowsCredentialStore(), settings, listener, new FeatherFinder(), true);
         }
         if (OperatingSystem.IsMacOS())
         {
             return new PlatformServices(
                 new CommandSpeech("/usr/bin/say", text => Array.Empty<string>(), textOnStandardInput: true),
-                new CommandAudio("/usr/bin/afplay"), new MacKeychainStore(), settings, listener);
+                new CommandAudio("/usr/bin/afplay"), new MacKeychainStore(), settings, listener, new FeatherFinder(), true);
         }
         // Linux: speech and sound when the usual command-line tools are installed; no secure store.
         string? spdSay = FindCommand("spd-say");
@@ -29,7 +29,7 @@ internal static class DesktopPlatform
         return new PlatformServices(
             speech,
             new CommandAudio(FindCommand("paplay") ?? FindCommand("aplay") ?? ""),
-            new NoSecretStore(), settings, listener);
+            new NoSecretStore(), settings, listener, new FeatherFinder(), true);
     }
 
     private static string? FindCommand(string name) =>
