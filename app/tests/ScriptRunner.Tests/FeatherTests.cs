@@ -319,6 +319,13 @@ public sealed class FeatherTests : IDisposable
             Assert.Empty(viewModel.ListenEntryText);
             viewModel.SendPhraseCommand.Execute("stop");
             Assert.Equal(new[] { "⌨ stop", "⌨ go forward" }, viewModel.HeardPhrases);
+            // Typing in the output is off while the Feather listens, so keys cannot mix with phrases.
+            Assert.False(viewModel.CanType);
+            Assert.Contains("off while the Feather listens", viewModel.ConsoleHint, StringComparison.Ordinal);
+            int typedBefore = board.Typed.Length;
+            ((MainView)window!.Content!).FindControl<TextBox>("OutputBox")!.Focus();
+            window.KeyTextInput("zz");
+            Assert.Equal(typedBefore, board.Typed.Length);
         }, DispatcherPriority.Normal, Ct);
         await UiTests.WaitUntil(ui, viewModel, () => viewModel.OutputText.Contains("got stop", StringComparison.Ordinal));
         await ui.InvokeAsync(() =>

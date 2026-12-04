@@ -101,7 +101,9 @@ When the board is powered on its own (a battery, a wearable), CircuitPython runs
 | `listen` | As on the Pi. Phrases arrive over the USB serial connection, as typed answers do, so call `listen.stop()` before `input()` and `listen.start()` again after it (see below) |
 | `remote_execute()` | As on the Pi; the answer arrives over the USB serial connection |
 
-To ask for typed input in a script that listens, pause the listening around `input()`:
+While a Feather script listens, typing in the app's output is turned off (the line under the status says so), and
+the listening panel sends phrases instead; Ctrl+C and Stop still work. Typing comes back when the script calls
+`listen.stop()`. To ask for typed input in a script that listens, pause the listening around `input()`:
 
 ```python
 listen.stop()                        # the microphone is off while the student types

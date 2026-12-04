@@ -489,11 +489,18 @@ public partial class MainView : UserControl
     /// </summary>
     private async void OnConsoleKeyDown(object? sender, KeyEventArgs e)
     {
+        bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+        if (Key.C == e.Key && control && string.IsNullOrEmpty(OutputBox.SelectedText) &&
+            DataContext is MainViewModel { HasConsole: true, CanStop: true })
+        {
+            e.Handled = true;
+            ViewModel.SendKeys("\x03");               // Stop works even while typing is off
+            return;
+        }
         if (!ConsoleIsOn)
         {
             return;
         }
-        bool control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         string? keys = (e.Key, control) switch
         {
             (Key.Enter, false) => "\r",

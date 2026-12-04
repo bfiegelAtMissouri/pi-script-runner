@@ -42,12 +42,21 @@ public sealed partial class MainViewModel
     /// <summary>Stop works during a run, and on the Feather also stops a program it started by itself.</summary>
     public bool CanStop => IsRunning || IsFeatherMode && IsConnected;
 
-    /// <summary>Keys typed in the console go somewhere: a running script, or the Feather's >>> prompt.</summary>
-    public bool CanType => IsRunning || IsFeatherMode && IsConnected;
+    /// <summary>
+    /// Keys typed in the console go somewhere: a running script, or the Feather's >>> prompt. Not while a Feather
+    /// script listens: typed keys and heard phrases share its USB connection, so the listening panel is used instead
+    /// until the script calls listen.stop().
+    /// </summary>
+    public bool CanType => (IsRunning || IsFeatherMode && IsConnected) && !IsTypingPausedForListening;
 
-    public string ConsoleHint => CanType
-        ? "Click in the output and type: keys go to " + (IsRunning ? "the program." : "the Feather (a key gets its >>> prompt).")
-        : IsFeatherMode ? "Connect or Run, then click in the output to type to the Feather." : "";
+    /// <summary>True while a Feather script listens: typing in the console is off.</summary>
+    public bool IsTypingPausedForListening => IsFeatherMode && IsListenPanelOpen;
+
+    public string ConsoleHint => IsTypingPausedForListening
+        ? "Typing in the output is off while the Feather listens (the script turns it back on with listen.stop()). Use the listening panel to send a phrase."
+        : CanType
+            ? "Click in the output and type: keys go to " + (IsRunning ? "the program." : "the Feather (a key gets its >>> prompt).")
+            : IsFeatherMode ? "Connect or Run, then click in the output to type to the Feather." : "";
 
     partial void OnIsFeatherModeChanged(bool value)
     {
@@ -67,10 +76,13 @@ public sealed partial class MainViewModel
 
     partial void OnIsRunningChanged(bool value) => OnConsoleChanged();
 
+    partial void OnIsListenPanelOpenChanged(bool value) => OnConsoleChanged();
+
     private void OnConsoleChanged()
     {
         OnPropertyChanged(nameof(CanStop));
         OnPropertyChanged(nameof(CanType));
+        OnPropertyChanged(nameof(IsTypingPausedForListening));
         OnPropertyChanged(nameof(ConsoleHint));
     }
 
@@ -140,13 +152,13 @@ public sealed partial class MainViewModel
     /// </summary>
     public void SendKeys(string keys)
     {
-        if (0 == keys.Length || connection is null || !CanType)
-        {
-            return;
-        }
         if ("\x03" == keys)
         {
-            _ = StopAsync();                // Stop: Ctrl+C, then more if the program does not stop
+            _ = StopAsync();                // Stop: Ctrl+C, then more if the program does not stop; works while listening too
+            return;
+        }
+        if (0 == keys.Length || connection is null || !CanType)
+        {
             return;
         }
         if (connection is not FeatherConnection)
