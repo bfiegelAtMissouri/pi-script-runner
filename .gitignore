@@ -25,3 +25,6 @@ android-signing-secrets.txt
 build/
 dist/
 *.egg-info/
+
+# Personal notes for Claude Code (may hold private details): never commit
+CLAUDE.local.md
