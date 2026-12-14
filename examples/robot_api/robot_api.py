@@ -1,91 +1,67 @@
-"""
-Student-friendly hardware interface for Sphero RVR robots.
+"""Student-friendly hardware interface for ENGR 1050 Sphero RVR robots.
 
-Students import Robot from this file rather than calling the Sphero SDK or the
+Students import Robot from this file rather than calling the Sphero SDK or
 VL53L1X library directly. Keep this file instructor-managed.
-
-To use it from the app, add this file together with the student's script; both are copied to the Pi for each
-run.
-
-    from robot_api import Robot
-
-    robot = None
-    try:
-        robot = Robot(use_camera=False)
-        robot.drive(speed=60, heading=0, duration=3)
-        print(robot.read_distance())
-    except KeyboardInterrupt:
-        print("Stopped")
-    finally:
-        if None is not robot:
-            robot.cleanup()
 """
 import sys
 import time
+import cv2
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import qwiic_oled_display
 
 sys.path.append('/home/pi/sphero-sdk-raspberrypi-python')
 
-import qwiic_oled_display                       # noqa: E402
-from qwiic_vl53l1x import QwiicVL53L1X          # noqa: E402
-from sphero_sdk import RvrLedGroups             # noqa: E402
-from sphero_sdk import RvrStreamingServices     # noqa: E402
-from sphero_sdk import SpheroRvrObserver        # noqa: E402
-
-# The camera libraries are imported only when a Robot uses the camera (see _initialize_camera), so robots and
-# scripts that do not use the camera do not need them.
-
-NO_FLAGS = 0                        # DriveFlagsBitmask.none: drive forward, no special behavior
-DRIVE_REPEAT_SECONDS = 0.1          # the RVR stops on its own if a drive command is not repeated within 2 seconds
-SENSOR_INTERVAL_MS = 250            # how often the RVR reports ambient light and floor color while streaming
-DISTANCE_TIMEOUT_SECONDS = 1.0      # longest wait for one distance reading
-DISTANCE_SENSOR_OK = (None, 0)      # sensor_init() result on success (None in older library versions)
-CAMERA_WARM_UP_SECONDS = 2          # lets the camera set its exposure before the first picture
-OLED_SECOND_LINE_Y = 12             # pixels down; the screen is 32 pixels tall
-
+from sphero_sdk import SpheroRvrObserver
+from qwiic_vl53l1x import QwiicVL53L1X
+from sphero_sdk import RvrStreamingServices
+from sphero_sdk import RvrLedGroups
+from picamera2 import Picamera2
 
 class Robot:
-    """Simple wrapper around the Sphero RVR, the SparkFun VL53L1X sensor, the OLED, and the Pi camera."""
+    """Simple wrapper around the Sphero RVR and SparkFun VL53L1X sensor."""
 
-    def __init__(self, simulation=False, use_oled=True, use_distance_sensor=True, use_camera=True):
+    def __init__(self, simulation=False, use_oled = True, use_distance_sensor=True, use_camera = True):
         self.simulation_mode = bool(simulation)
         self.use_oled = bool(use_oled)
         self.use_distance_sensor = bool(use_distance_sensor)
         self.use_camera = bool(use_camera)
-
+        
         self.oled = None
         self.rvr = None
         self.distance_sensor = None
         self.camera = None
-        self.heading = 0                # the heading of the last drive; stop() holds it
+        self._camera_lock = threading.Lock()
+        self._video_server = None
+        self._video_thread = None
+        self._video_stop = threading.Event()
 
-        # Values used by sensors
+        #Values used by sensors
         self.ambient_light = None
         self.detected_color = None
+        self.position = None
 
         print("Initializing robot...")
 
         if self.simulation_mode:
             print("Robot ready in simulation mode.")
             return
-
-        # If any part fails to start, release the parts that did start, so the RVR connection is not left open.
-        try:
-            # ORDER IS IMPORTANT
-            if self.use_oled:
-                self._initialize_oled()
-
-            self._initialize_rvr()
-
-            if self.use_distance_sensor:
-                self._initialize_distance_sensor()
-            if self.use_camera:
-                self._initialize_camera()
-            if self.use_oled:
-                self.setOLED("Robot Ready!")
-        except BaseException:
-            self.cleanup()
-            raise
-
+        
+      
+        # ORDER IS IMPORTANT
+        if self.use_oled:
+            self._initialize_oled()
+        
+        self._initialize_rvr()
+        
+        if self.use_distance_sensor:
+            self._initialize_distance_sensor()
+        if self.use_camera:
+            self._initialize_camera()
+        if self.use_oled:
+            self.setOLED("Robot Ready!")
+      
         print("Robot ready.")
 
     # -------------------------
@@ -102,41 +78,60 @@ class Robot:
         self.oled.display()
 
     def _initialize_rvr(self):
-        """Initialize after the OLED."""
+        """Initalize after OLED"""
         self.rvr = SpheroRvrObserver()
         self.rvr.wake()
         time.sleep(2)
-        self.rvr.reset_yaw()            # the direction the robot faces now is heading 0
+        self.rvr.reset_yaw()
 
     def _initialize_distance_sensor(self):
+
         self.distance_sensor = QwiicVL53L1X()
-        if self.distance_sensor.sensor_init() not in DISTANCE_SENSOR_OK:
-            self.distance_sensor = None
-            raise RuntimeError("The distance sensor did not respond. Check its Qwiic cable.")
 
+        self.distance_sensor.sensor_init()
+        
     def _initialize_camera(self):
-        """Initialize the Raspberry Pi camera."""
-        from picamera import PiCamera
-        self.camera = PiCamera()
-        time.sleep(CAMERA_WARM_UP_SECONDS)
+        """Intialize the Raspberry Pi Camera"""
+        self.camera = Picamera2()
+        config = self.camera.create_video_configuration(
+            main={"size": (640, 480), "format": "RGB888"}
+        )
 
-    # -------------------------
-    # SENSOR HANDLERS
-    # -------------------------
+        self.camera.configure(config)
+        self.camera.start()
 
+        # Give automatic exposure/white balance a moment to settle
+        time.sleep(2)
+
+   # -------------------------
+   # SENSOR HANDLERS
+   # -------------------------
     def _ambient_light_handler(self, sensor_data):
         """Store the ambient light value received from the RVR."""
-        self.ambient_light = sensor_data["AmbientLight"]["Light"]
 
+        self.ambient_light = sensor_data["AmbientLight"]["Light"]
+  
     def _color_detected_handler(self, color_detected_data):
         """Store the RGB color detected by the RVR floor sensor."""
         my_color = color_detected_data["ColorDetection"]
+
         self.detected_color = (
             my_color["R"],
             my_color["G"],
             my_color["B"]
         )
 
+    def _position_handler(self, sensor_data):
+        """Store locator data received from the RVR."""
+
+        locator = sensor_data["Locator"]
+
+        if locator["is_valid"]:
+            self.position = (
+            locator["X"],
+            locator["Y"]
+        )
+   
     # -------------------------
     # LED Dictionary
     # -------------------------
@@ -174,28 +169,123 @@ class Robot:
             time.sleep(duration)
             return
 
-        # The drive command is repeated until the time is up, timed with the monotonic clock.
-        self.heading = heading
-        end_time = time.monotonic() + duration
         try:
-            while time.monotonic() < end_time:
-                self.rvr.drive_with_heading(speed, heading, NO_FLAGS)
-                time.sleep(max(0.0, min(DRIVE_REPEAT_SECONDS, end_time - time.monotonic())))
+            self.rvr.drive_control.drive_forward_seconds(
+                speed=speed,
+                heading=heading,
+                time_to_drive=duration,
+            )
         finally:
             self.stop()
 
+    def reset_heading(self):
+        """Make the robot's current direction heading zero"""
+        if self.simulation_mode:
+            print("Heading reset to 0")
+            return
+        self.rvr.reset_yaw()
+
+    def reset_position(self):
+        """Reset the RVR locator so the current position becomes X=0, Y=0."""
+
+        if self.simulation_mode:
+            self.position = (0.0, 0.0)
+            print("Position reset to (0, 0).")
+            return
+
+        self.rvr.reset_locator_x_and_y()
+
+        # Clear the previously stored locator reading
+        self.position = None
+
+        # Give the RVR a short moment to process the reset
+        time.sleep(0.25)
+
+    def drive_backward_seconds(self, speed, heading, duration):
+        speed = self._clamp(speed, 0,255)
+        heading = int(heading) % 360
+        duration = max(0.0, float(duration))
+
+        if self.simulation_mode:
+            print( 
+                f"Driving backward: speed={speed}, "
+                f"heading={heading}, "
+                f"duration={duration}"
+            )
+            time.sleep(duration)
+            return
+        self.rvr.drive_control.drive_backward_seconds(
+            speed,
+            heading,
+            duration
+        )
+    
+    def drive_to(self, x, y, speed=0.3, final_heading=0):
+        """Drive to an X/Y position using SI units."""
+
+        x = float(x)
+        y = float(y)
+        speed = float(speed)
+        final_heading = int(final_heading) % 360
+
+        if self.simulation_mode:
+            print(
+                f"Driving to X={x}, Y={y}, "
+                f"speed={speed}, "
+                f"final heading={final_heading}"
+            )
+            self.position = (x, y)
+            return
+
+        self.rvr.drive_to_position_si(
+            final_heading,
+            x,
+            y,
+            speed,
+            0
+        )
+
     def stop(self):
-        """Stop the RVR immediately, still facing the heading it was driving."""
+        """Stop the RVR immediately."""
         if self.simulation_mode:
             print("Robot stopped.")
             return
-
+        
         if self.rvr is not None:
             self.rvr.drive_with_heading(
                 speed=0,
-                heading=self.heading,
-                flags=NO_FLAGS
+                heading=0,
+                flags=0
             )
+
+    def read_position(self, timeout=3):
+        """Return locator data from the RVR."""
+
+        self.position = None
+
+        self.rvr.sensor_control.add_sensor_data_handler(
+            service=RvrStreamingServices.locator,
+            handler=self._position_handler
+        )
+
+        self.rvr.sensor_control.start(interval=250)
+
+        start_time = time.time()
+
+        while self.position is None:
+
+            if time.time() - start_time > timeout:
+                self.rvr.sensor_control.stop()
+
+                raise RuntimeError(
+                    "No position data received."
+                )
+
+            time.sleep(0.1)
+
+        self.rvr.sensor_control.stop()
+
+        return self.position
 
     def set_all_led(self, red, green, blue):
         """Set all RVR LEDs to one RGB color; each value is 0-255."""
@@ -215,10 +305,12 @@ class Robot:
 
     def set_individual_led(self, led_name, red, green, blue):
         """Set one RVR LED to an RGB color."""
+
         led_name = str(led_name).lower()
 
         if led_name not in self.LED_NAMES:
             valid_names = ", ".join(self.LED_NAMES.keys())
+
             raise ValueError(
                 f"Unknown LED name: {led_name}. "
                 f"Valid names are: {valid_names}"
@@ -243,45 +335,20 @@ class Robot:
         )
 
     def read_distance(self):
-        """
-        Take one VL53L1X reading and return the distance in millimeters, or None when the sensor has no trustworthy
-        reading: usually because nothing is in range, so the light it sends out does not come back strongly enough.
-        Check for None before using the number, for example:
-
-            distance = robot.read_distance()
-            if distance is None:
-                print("Nothing in range")
-            elif distance < 300:
-                print("Close!")
-        """
+        """Take one VL53L1X reading and return distance in millimeters."""
         if self.simulation_mode:
-            text = input("Enter simulated distance in millimeters (Enter for nothing in range): ").strip()
-            return float(text) if text else None
+            return float(input("Enter simulated distance in millimeters: "))
         if self.distance_sensor is None:
             raise RuntimeError("This Robot was started without a distance sensor.")
 
         self.distance_sensor.start_ranging()
         try:
-            # Wait for the measurement to finish; reading earlier returns an old or empty value.
-            deadline = time.monotonic() + DISTANCE_TIMEOUT_SECONDS
-            while not self.distance_sensor.check_for_data_ready():
-                if deadline < time.monotonic():
-                    raise RuntimeError("No reading from the distance sensor.")
-                time.sleep(0.005)
-            distance = self.distance_sensor.get_distance()
-            # The sensor always gives a number; its range status says whether to trust it (0 = valid). With nothing
-            # in range the status is a failure and the number is meaningless.
-            status = self.distance_sensor.get_range_status()
-            self.distance_sensor.clear_interrupt()
-            return float(distance) if 0 == status else None
+            time.sleep(0.05)
+            return float(self.distance_sensor.get_distance())
         finally:
             self.distance_sensor.stop_ranging()
-
+    
     def setOLED(self, message):
-        """Display one line of text on the OLED."""
-        if self.simulation_mode or self.oled is None:
-            print("OLED:", message)
-            return
         self.oled.clear(self.oled.PAGE)
         self.oled.set_cursor(0, 0)
         self.oled.print(str(message))
@@ -289,70 +356,88 @@ class Robot:
 
     def setOLED_two_lines(self, line1, line2):
         """Display two lines of text on the OLED."""
-        if self.simulation_mode or self.oled is None:
-            print("OLED:", line1, "|", line2)
-            return
+
         self.oled.clear(self.oled.PAGE)
         self.oled.set_cursor(0, 0)
         self.oled.print(str(line1))
-        self.oled.set_cursor(0, OLED_SECOND_LINE_Y)
+        self.oled.set_cursor(0, 12)
         self.oled.print(str(line2))
         self.oled.display()
 
     def read_ambient_light(self, timeout=3):
         """Return one ambient light measurement."""
-        if self.simulation_mode:
-            return float(input("Enter simulated ambient light: "))
 
         self.ambient_light = None
+
         self.rvr.sensor_control.add_sensor_data_handler(
             service=RvrStreamingServices.ambient_light,
             handler=self._ambient_light_handler
         )
-        self.rvr.sensor_control.start(interval=SENSOR_INTERVAL_MS)
-        try:
-            deadline = time.monotonic() + timeout
-            while self.ambient_light is None:
-                if deadline < time.monotonic():
-                    raise RuntimeError("No ambient light data received.")
-                time.sleep(0.1)
-            return self.ambient_light
-        finally:
-            self.rvr.sensor_control.stop()
+
+        self.rvr.sensor_control.start(interval=250)
+
+        start_time = time.time()
+
+        while self.ambient_light is None:
+
+            if time.time() - start_time > timeout:
+                self.rvr.sensor_control.stop()
+
+                raise RuntimeError(
+                    "No ambient light data received."
+                )
+
+            time.sleep(0.1)
+
+        self.rvr.sensor_control.stop()
+
+        return self.ambient_light
 
     def read_floor_color_rgb(self, timeout=3):
         """Return the floor color detected by the RVR as (R, G, B)."""
-        if self.simulation_mode:
-            values = input("Enter simulated floor color as R,G,B: ").split(",")
-            return tuple(self._clamp(value, 0, 255) for value in values)
 
         self.detected_color = None
+
         self.rvr.sensor_control.add_sensor_data_handler(
             service=RvrStreamingServices.color_detection,
             handler=self._color_detected_handler
         )
+
         self.rvr.enable_color_detection(is_enabled=True)
-        self.rvr.sensor_control.start(interval=SENSOR_INTERVAL_MS)
-        try:
-            deadline = time.monotonic() + timeout
-            while self.detected_color is None:
-                if deadline < time.monotonic():
-                    raise RuntimeError("No floor color data received.")
-                time.sleep(0.1)
-            return self.detected_color
-        finally:
-            self.rvr.enable_color_detection(is_enabled=False)
-            self.rvr.sensor_control.stop()
+
+        self.rvr.sensor_control.start(interval=250)
+
+        start_time = time.time()
+
+        while self.detected_color is None:
+
+            if time.time() - start_time > timeout:
+
+                elf.rvr.enable_color_detection(is_enabled=False)
+                self.rvr.sensor_control.stop()
+
+                raise RuntimeError(
+                "No floor color data received."
+                )
+
+            time.sleep(0.1)
+
+        self.rvr.enable_color_detection(is_enabled=False)
+        self.rvr.sensor_control.stop()
+
+        return self.detected_color
 
     def read_floor_color_name(self):
         """Return a simple name for the detected floor color."""
         red, green, blue = self.read_floor_color_rgb()
-        # Very dark surface
+    # Very dark surface
         if red < 50 and green < 50 and blue < 50:
             return "black"
+
         # Very light surface
         elif red > 180 and green > 180 and blue > 180:
             return "white"
+
         # Red is dominant
         elif red > green * 1.4 and red > blue * 1.4:
             return "red"
@@ -368,60 +453,148 @@ class Robot:
         else:
             return "unknown"
 
-    def _require_camera(self):
-        if self.camera is None:
-            raise RuntimeError("This Robot was started without the camera (use_camera=False).")
-
     def take_picture(self, filename="/tmp/robot_image.jpg"):
         """Take a picture and save it to a file."""
-        self._require_camera()
-        self.camera.capture(filename)
-        return filename
 
+        if self.camera is None:
+                raise RuntimeError("Camera is not initialized.")
+
+        self.camera.capture_file(filename)
+
+        return filename
+   
     def get_camera_image(self):
-        """Take a picture and return it as an OpenCV image (a numpy array in blue, green, red order)."""
-        import cv2
-        filename = self.take_picture("/tmp/robot_image.jpg")
-        image = cv2.imread(filename)
-        if image is None:
-            raise RuntimeError("Camera image could not be loaded.")
+        """Take a picture and return it as an OpenCV image."""
+
+        if self.camera is None:
+            raise RuntimeError("Camera is not initialized.")
+
+        with self._camera_lock:
+            image = self.camera.capture_array()
+
+        # Convert Picamera2 RGB image to OpenCV BGR
+        image = cv2.cvtColor(
+            image,
+            cv2.COLOR_RGB2BGR
+         )
+
         return image
+
+    def _camera_jpeg(self):
+        """Encode a current frame for the HTTP snapshot/video endpoints."""
+        image = self.get_camera_image()
+        ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        if not ok:
+            raise RuntimeError("Could not encode camera frame.")
+        return encoded.tobytes()
+
+    def start_video_stream(self, port=8000, host="0.0.0.0"):
+        """Start a local-network HTTP snapshot and MJPEG server in the background.
+
+        Browser URLs: http://PI_IP:PORT/snapshot and http://PI_IP:PORT/video
+        No authentication: use only on a trusted classroom network.
+        """
+        if self.camera is None:
+            raise RuntimeError("Camera is not initialized.")
+        if self._video_server is not None:
+            raise RuntimeError("Video stream is already running.")
+        robot = self
+        self._video_stop.clear()
+
+        class CameraHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path not in ("/snapshot", "/video"):
+                    self.send_error(404, "Use /snapshot or /video")
+                    return
+                try:
+                    if self.path == "/snapshot":
+                        jpeg = robot._camera_jpeg()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/jpeg")
+                        self.send_header("Content-Length", str(len(jpeg)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(jpeg)
+                    else:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        while not robot._video_stop.is_set():
+                            jpeg = robot._camera_jpeg()
+                            self.wfile.write(
+                                b"--frame\r\nContent-Type: image/jpeg\r\n"
+                                + b"Content-Length: " + str(len(jpeg)).encode("ascii")
+                                + b"\r\n\r\n" + jpeg + b"\r\n"
+                            )
+                            self.wfile.flush()
+                            time.sleep(0.1)  # Limit load to approximately 10 FPS.
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # Browser closed the stream.
+                except Exception as exc:
+                    print("Camera HTTP error:", exc)
+
+        class CameraServer(ThreadingHTTPServer):
+            daemon_threads = True
+            allow_reuse_address = True
+
+        self._video_server = CameraServer((host, int(port)), CameraHandler)
+        self._video_thread = threading.Thread(
+            target=self._video_server.serve_forever, daemon=True
+        )
+        self._video_thread.start()
+        print(f"Camera stream running on port {port}: /snapshot and /video")
+
+    def stop_video_stream(self):
+        """Stop the HTTP stream without shutting down the camera."""
+        self._video_stop.set()
+        if self._video_server is not None:
+            self._video_server.shutdown()
+            self._video_server.server_close()
+            self._video_server = None
+        if self._video_thread is not None:
+            self._video_thread.join(timeout=2)
+            self._video_thread = None
 
     def wait(self, seconds):
         """Pause the program for a nonnegative number of seconds."""
         time.sleep(max(0.0, float(seconds)))
 
     def cleanup(self):
-        """Safely shut down all robot hardware. Each step runs even if an earlier one fails."""
+        """Safely shut down all robot hardware."""
+
         if self.simulation_mode:
             print("Robot shutdown complete.")
             return
-
-        steps = []
+        
+    # Stop sensor streaming
         if self.rvr is not None:
-            steps += [
-                ("stop the motors", lambda: self.rvr.raw_motors(0, 0, 0, 0)),
-                ("stop sensor streaming", self.rvr.sensor_control.stop),
-                ("turn off the LEDs", lambda: self.rvr.led_control.set_all_leds_rgb(red=0, green=0, blue=0)),
-            ]
-        if self.camera is not None:
-            steps.append(("close the camera", self.camera.close))
-        if self.distance_sensor is not None:
-            steps.append(("stop the distance sensor", self.distance_sensor.stop_ranging))
-        if self.oled is not None:
-            steps.append(("clear the OLED", lambda: (self.oled.clear(self.oled.PAGE), self.oled.display())))
-        if self.rvr is not None:
-            steps.append(("close the RVR connection", self.rvr.close))
-
-        for description, step in steps:
             try:
-                step()
-            except Exception as error:      # keep cleaning up; report what failed
-                print(f"Cleanup could not {description}: {error}")
+                self.rvr.sensor_control.stop()
+            except Exception:
+                pass
+    # Stop the HTTP stream before closing the camera
+        self.stop_video_stream()
 
-        self.camera = None
+    # Close camera
+        if self.camera is not None:
+            self.camera.close()
+            self.camera = None
+
+    # Stop robot, turn off LEDs, close RVR connection
+        if self.rvr is not None:
+            self.stop()
+            self.set_all_led(0, 0, 0)
+
+        # Close the RVR SDK connection
+        self.rvr.close()
+
+    # Clear OLED
+        if self.oled is not None:
+            self.oled.clear(self.oled.PAGE)
+            self.oled.display()
+        
         print("Robot shutdown complete.")
-
     def __enter__(self):
         return self
 
