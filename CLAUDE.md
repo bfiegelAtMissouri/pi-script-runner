@@ -44,7 +44,12 @@ docs/                     User and instructor documentation
   secure store.
 - **Protocol**: `runner_io` prints lines `@@runner <kind> <value>`; `OutputParser` turns them into items. Kinds:
   say, play, show, call (remote_execute), plot (JSON), draw (JSON op), listen (`{"phrases": [...] | null}`),
-  listen-stop. Lines the app sends back (reply, reply-file, heard) are hidden if echoed.
+  listen-stop, video (`{"port": 8001, "path": "/video"}`). Lines the app sends back (reply, reply-file, heard) are
+  hidden if echoed.
+- **Video** (`video(port)`): the app reads MJPEG straight from `http://<SSH host>:<port><path>` (`MjpegStream` in
+  Core) and shows it in a panel beside the graph and drawing; the panel closes when the run ends. runner_io and the
+  Robot API stay independent: `start_video_stream()` does not call `video()`; the script calls both. Android blocks
+  plain HTTP, so there the panel only gives the address.
 - **remote_execute**: the robot's script calls Python functions in the student's local files, run on the laptop by
   `Remote/_local_host.py` (JSON lines; only functions defined in those files, no names starting with `_`).
 - **Listening** (`listen.start(phrases)`, `listen.heard()` without waiting): the desktop app records with PortAudio
@@ -120,9 +125,14 @@ the repository's GitHub settings.
 - Wi-Fi as a Feather channel is postponed (not eduroam; would need a hotspot or classroom router). It is the route
   to an untethered wearable.
 - No distinct color for sensor cones without a hit.
+- Video is read directly over HTTP, not tunneled over SSH; add a tunnel only if a network turns out to block it.
+- The 32-bit robot image is being retired; the Robot API (Picamera2, OpenCV, LTR390) is 64-bit only.
 
 ## Not yet verified on real hardware
 
 - Feather: serial port discovery on Windows and Mac, the real board's responses, REPL arrows and Tab completion.
 - Listening: a real microphone on Windows and Mac, and the macOS microphone permission prompt.
 - runner_io on CircuitPython was tested under MicroPython (WebAssembly build), not CircuitPython itself.
+- The Robot API examples and the video panel were tested against stand-in hardware modules and a local MJPEG
+  server, not a robot: the LTR390, the VL53L1X range status, `drive_to()` arrival, and video over the classroom
+  network.

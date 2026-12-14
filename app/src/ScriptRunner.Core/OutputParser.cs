@@ -30,6 +30,9 @@ public sealed record ListenItem(IReadOnlyList<string>? Phrases) : OutputItem;
 /// <summary>runner_io's listen.stop().</summary>
 public sealed record ListenStopItem : OutputItem;
 
+/// <summary>runner_io.video(): live video to show from a server the script started on the robot.</summary>
+public sealed record VideoItem(int Port, string Path) : OutputItem;
+
 /// <summary>runner_io.remote_execute(): a request to call a local function, as JSON.</summary>
 public sealed record CallItem(string RequestJson) : OutputItem;
 
@@ -184,6 +187,9 @@ public sealed class OutputParser
             case "listen" when ReadListen(value) is { } listen:
                 items.Add(listen);
                 break;
+            case "video" when ReadVideo(value) is { } video:
+                items.Add(video);
+                break;
             case "listen-stop":
                 items.Add(new ListenStopItem());
                 break;
@@ -222,6 +228,29 @@ public sealed class OutputParser
             values.Add(new($"value {values.Count + 1}", value));
         }
         return new PlotItem(values);
+    }
+
+    /// <summary>A video message's port and path ({"port": 8001, "path": "/video"}), or null when it is not valid.</summary>
+    private static VideoItem? ReadVideo(string json)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            if (JsonValueKind.Object != root.ValueKind ||
+                !root.TryGetProperty("port", out JsonElement port) || JsonValueKind.Number != port.ValueKind ||
+                !port.TryGetInt32(out int number) || number < 1 || 65535 < number ||
+                !root.TryGetProperty("path", out JsonElement path) || JsonValueKind.String != path.ValueKind ||
+                path.GetString() is not { } text || !text.StartsWith('/'))
+            {
+                return null;
+            }
+            return new VideoItem(number, text);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>A listen message's phrases (null for any words), or null when it is not a valid message.</summary>

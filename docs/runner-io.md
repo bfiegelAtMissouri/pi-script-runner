@@ -6,7 +6,7 @@ The same module works on a CircuitPython board (an Adafruit Feather) run from th
 [feather.md](feather.md#what-runner_io-does-on-the-board) for the differences there.
 
 ```python
-from runner_io import say, play, show, plot, draw
+from runner_io import say, play, show, plot, draw, video
 ```
 
 ## Functions
@@ -16,6 +16,7 @@ from runner_io import say, play, show, plot, draw
 | `say(text)` | Speaks `text` with the computer's text-to-speech |
 | `play(filename)` | Plays a sound file (`.wav` everywhere; see [app.md](app.md#speech-sound-and-images) for `.mp3` and `.ogg`) |
 | `show(filename)` | Sends any file to the app, which keeps it beside the output and can save it: images are displayed, text files (`.csv`, `.txt`, `.json`, ...) show their first lines, and other files show their name and size |
+| `video(port, path="/video")` | Shows live video from a video server the script started on the robot. See [Video](#video) |
 | `plot(name=value, ...)` | Adds numbers to a live graph, one line per name. `plot(value)` with no name plots it as "value" |
 | `draw.line(...)`, `draw.marker(...)`, ... | Draws a picture, such as a map, shown as it is drawn and saved as an SVG file. See [Drawing](#drawing) |
 | `listen.start(phrases)`, `listen.heard()`, ... | Listens for spoken phrases through the laptop's microphone while the script keeps working. See [Listening](#listening) |
@@ -199,6 +200,31 @@ to `listen.heard()` as if it had been spoken, for testing without speaking (or w
 also appears in the output: 🎤 for heard, ⌨ for entered.
 `rvr/voice_drive.py` is a complete example: it drives the robot by voice while it watches for obstacles.
 
+## Video
+
+`video(port)` shows live video in the app from a video server that the script has already started on the robot,
+for example the Robot API's camera stream:
+
+```python
+from robot_api import Robot
+from runner_io import video
+
+robot = Robot()
+robot.start_video_stream(8001)      # the Robot API serves the camera
+video(8001)                         # the app shows it
+```
+
+The app reads `http://<robot>:<port><path>` itself (the path is `/video` unless given, and may have a query, as in
+`video(8080, "/?action=stream")`), so the laptop must be able to reach the robot on that port, as it does for SSH.
+The server must send MJPEG (one JPEG picture after another in a `multipart/x-mixed-replace` response), as most Pi
+camera servers do. `video()` only tells the app where the video is: it starts nothing on the robot, and it works
+with any such server, not only the Robot API's.
+
+The video appears in a panel beside the graph and the drawing. **Keep picture** adds the picture on the screen to
+the files beside the output, where it can be saved, and **Close** stops showing it. The panel closes when the run
+ends. `video()` raises `ValueError` for a port outside 1 to 65535 or a path that does not start with `/`. It works
+only on a Raspberry Pi, in the Windows and Mac app; the Android app says to open the address in a web browser.
+
 ## Completion and help in your editor
 
 Editors such as VS Code, PyCharm, and Thonny look up `from runner_io import say` in the Python on your computer. If
@@ -280,7 +306,7 @@ Each function prints one line to standard output in this form:
 ```
 
 For example, `say("Hello")` prints `@@runner say Hello`, `plot(distance=412)` prints
-`@@runner plot {"distance": 412.0}`, and `draw.marker(1, 2, name="robot")` prints
+`@@runner plot {"distance": 412.0}`, `video(8001)` prints `@@runner video {"port": 8001, "path": "/video"}`, and `draw.marker(1, 2, name="robot")` prints
 `@@runner draw {"op": "marker", "points": [[1.0, 2.0]], "shape": "circle", "size": 10.0, "color": "black", "name": "robot"}`.
 The app recognizes
 these lines, hides them, and acts on them. Newlines in the value are replaced

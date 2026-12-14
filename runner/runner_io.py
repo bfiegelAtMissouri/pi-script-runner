@@ -64,8 +64,8 @@ try:
 except ImportError:                     # CircuitPython has no typing module; the annotations are not evaluated there
     pass
 
-__version__ = "2026.12.03"
-__all__ = ["say", "play", "show", "plot", "draw", "Drawing", "listen", "Listener", "remote_execute", "shared_runner_file", "RemoteExecutionError"]
+__version__ = "2026.12.14"
+__all__ = ["say", "play", "show", "video", "plot", "draw", "Drawing", "listen", "Listener", "remote_execute", "shared_runner_file", "RemoteExecutionError"]
 
 TAG = "@@runner "
 
@@ -189,6 +189,21 @@ def show(filename: str) -> None:
     The file must be in the script's folder (added with it, or made by the script) or in /tmp.
     """
     _send("show", filename)
+
+
+def video(port: int, path: str = "/video") -> None:
+    """
+    Show live video in the app from a video server the script started on the robot, for example video(8001) after
+    robot.start_video_stream(). The app opens http://<robot>:<port><path> itself, so the laptop must be able to
+    reach the robot on that port. The server must send MJPEG (multipart JPEG pictures), as most Pi camera servers do.
+
+    The video panel closes when the run ends.
+    """
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("port must be a whole number from 1 to 65535, for example 8001")
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ValueError('path must start with "/", for example "/video"')
+    _send("video", json.dumps({"port": port, "path": path}))
 
 
 def plot(*values: float, **named_values: float) -> None:

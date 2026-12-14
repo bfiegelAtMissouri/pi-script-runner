@@ -16,8 +16,9 @@ install the new release and every robot works with it.
   in Mu Editor's plotter are graphed.
 - **Real Stop:** Stop (or Esc) sends Ctrl+C, so the script's `finally:` block runs (for example, to stop a robot's
   motors). Scripts that ignore Ctrl+C are terminated, then forced to quit.
-- **Speech, sound, images, graphs, and drawings:** `say()`, `play()`, `show()`, `plot()`, and `draw` from the
-  `runner_io` helper module are spoken, played, displayed, graphed, and drawn on the user's computer.
+- **Speech, sound, images, graphs, drawings, and video:** `say()`, `play()`, `show()`, `plot()`, `draw`, and
+  `video()` from the `runner_io` helper module are spoken, played, displayed, graphed, drawn, and shown live on the
+  user's computer.
 - **Help with errors:** a Python error is shown with the line it points to and a hint.
 - **Safety limits:** one script at a time per Pi, and a per-run time limit.
 
@@ -33,7 +34,7 @@ install the new release and every robot works with it.
 | :--- | :--- |
 | [docs/app.md](docs/app.md) | The app: installing, using, building, and releasing |
 | [docs/user-guide.md](docs/user-guide.md) | Students running scripts, and the examples |
-| [docs/runner-io.md](docs/runner-io.md) | The `say()`, `play()`, `show()`, `plot()`, and `draw` helper functions |
+| [docs/runner-io.md](docs/runner-io.md) | The `say()`, `play()`, `show()`, `plot()`, `draw`, and `video()` helper functions |
 | [docs/feather.md](docs/feather.md) | Running scripts on an Adafruit Feather (CircuitPython) plugged in by USB |
 | [docs/installation.md](docs/installation.md) | Getting a Pi ready (nothing to install), and removing the old runner service |
 

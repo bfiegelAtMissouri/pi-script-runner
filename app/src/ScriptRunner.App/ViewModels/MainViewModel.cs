@@ -631,6 +631,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 IsRunning = false;
                 StatusText = "Ready";
                 StopListening();
+                StopVideo();
                 UpdateFeatherStatus();
                 _ = StopLocalFunctionsAsync();
                 break;
@@ -681,6 +682,9 @@ public sealed partial class MainViewModel : ViewModelBase
                 case ListenStopItem:
                     StopListening();
                     Append("[Stopped listening]\n");
+                    break;
+                case VideoItem video:
+                    StartVideo(video);
                     break;
                 case CallItem call:
                     if (connection is not null)
@@ -864,6 +868,7 @@ public sealed partial class MainViewModel : ViewModelBase
             IRunnerConnection closing = connection;
             connection = null;              // first, so events from the closing connection are ignored
             StopListening();
+            StopVideo();
             await StopLocalFunctionsAsync();
             connectionSettings = null;
             featherSettings = null;

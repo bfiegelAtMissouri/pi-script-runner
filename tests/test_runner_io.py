@@ -173,6 +173,24 @@ class DrawTests(unittest.TestCase):
         self.assertEqual(("800", "454.55"), (root.get("width"), root.get("height")))
 
 
+class VideoTests(unittest.TestCase):
+
+    def test_sends_the_port_and_path(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            runner_io.video(8001)
+            runner_io.video(8080, "/stream.mjpg")
+        self.assertEqual(['@@runner video {"port": 8001, "path": "/video"}',
+                          '@@runner video {"port": 8080, "path": "/stream.mjpg"}'], out.getvalue().splitlines())
+
+    def test_rejects_what_the_app_cannot_open(self):
+        for port in (0, 65536, "8001", 8001.0, True):
+            with self.assertRaises(ValueError):
+                runner_io.video(port)
+        with self.assertRaises(ValueError):
+            runner_io.video(8001, "video")
+
+
 class ListenTests(unittest.TestCase):
 
     def setUp(self):

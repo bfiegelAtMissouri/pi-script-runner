@@ -347,10 +347,10 @@
       </TextBox>
     </DockPanel>
 
-    <!-- The live graph of plot() values and the drawing (side by side when there are both) above the output, with
-         splitters to share the space. -->
+    <!-- The live graph of plot() values, the drawing, and the video (side by side when there are several) above the
+         output, with splitters to share the space. -->
     <Grid Name="OutputArea" RowDefinitions="0,0,*">
-    <Grid Name="GraphsArea" Grid.Row="0" ColumnDefinitions="*,0,0">
+    <Grid Name="GraphsArea" Grid.Row="0" ColumnDefinitions="*,0,0,0,0">
     <Border Grid.Column="0" IsVisible="{Binding HasPlot}" BorderBrush="Gray" BorderThickness="1" CornerRadius="6" Padding="6">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Spacing="6" VerticalAlignment="Top" Margin="8,0,0,0">
@@ -370,6 +370,22 @@
         </StackPanel>
         <local:DrawingView Name="DrawingCanvas" Drawing="{Binding Drawing}" MinHeight="60" MinWidth="60"
                            AutomationProperties.Name="Drawing from draw" />
+      </DockPanel>
+    </Border>
+    <GridSplitter Grid.Column="3" IsVisible="{Binding HasVideo}" ResizeDirection="Columns" Background="Transparent"
+                  ToolTip.Tip="Drag to share the width with the video" />
+    <!-- Video (runner_io's video()): live pictures from a server the script started on the robot. -->
+    <Border Grid.Column="4" IsVisible="{Binding HasVideo}" BorderBrush="Gray" BorderThickness="1" CornerRadius="6" Padding="6">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Spacing="6" VerticalAlignment="Top" Margin="8,0,0,0">
+          <Button Content="Keep picture" Command="{Binding KeepVideoFrameCommand}"
+                  ToolTip.Tip="Add the picture on the screen to the files beside the output, where it can be saved" />
+          <Button Content="Close" Command="{Binding CloseVideoCommand}"
+                  ToolTip.Tip="Stop showing the video (the script's video server keeps running)" />
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding VideoText}" Opacity="0.75" TextWrapping="Wrap" Margin="0,4,0,0" />
+        <Image Source="{Binding VideoFrame}" Stretch="Uniform" MinHeight="60" MinWidth="60"
+               AutomationProperties.Name="Live video" />
       </DockPanel>
     </Border>
     </Grid>

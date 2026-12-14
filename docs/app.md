@@ -164,6 +164,7 @@ script on every run, so nothing needs to be installed on the Pi, and a new relea
 | :--- | :--- |
 | `say(text)` | Spoken with the system's text-to-speech (Windows speech, macOS `say`, Android text-to-speech) |
 | `play(file)` | Played with the system's player. `.wav` works everywhere. macOS and Android also play `.mp3` (Android also `.ogg`); Windows plays `.mp3` only on computers that have its optional MPEG player, so use `.wav` for Windows users. |
+| `video(port)` | Live video from a video server the script started on the robot, in a panel beside the graph and the drawing (Windows and Mac). See [runner-io.md](runner-io.md#video) |
 | `show(file)` | Shown beside the output, any kind of file. Images (`.png`, `.jpg`, `.gif`, `.bmp`, `.webp`) are shown as pictures; `.svg` files are shown as a card (save one to open it in a web browser). Text files (`.csv`, `.txt`, `.json`, `.py`, and similar) are shown as a card with their first 20 lines. Other files are shown as a card with their name and size. |
 
 Shown files are kept in the panel beside the output, in the order the script showed them, newest on screen as it

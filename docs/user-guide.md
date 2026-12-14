@@ -110,25 +110,50 @@ when you press Stop (motors off, camera closed, sensors stopped).
 | `sensors/robot_ocr.py` | Reading the text in a photo (or an added picture) with Tesseract and printing it | 64-bit robot, Pi camera |
 | `showcase/explorer.py` | A mission using everything at once: explores while avoiding obstacles, photographs each obstacle, watches the floor for a target color, turns on its headlights in the dark, shows its state on the OLED and with its lights, and gives a spoken summary | Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED |
 | `remote/remote_basics.py` | `remote_execute()`: functions that run on the laptop, including one given a CSV file from the robot (add `remote_tools.py` with **Local** checked) | Nothing |
-| `remote/robot_detect.py` | Looking around with YOLO object detection run on the laptop, saying what it sees (add `robot_api.py`, and `remote_vision.py` with **Local** checked) | Sphero RVR, Pi camera; Ultralytics on the laptop |
-| `robot_api/sensor_check.py` | The Robot API: reading the distance and ambient light and showing the distance on the OLED (add `robot_api.py` with it) | Sphero RVR, Qwiic VL53L1X, Qwiic OLED |
-| `robot_api/square_tour.py` | The Robot API: driving a square with colored lights, then at each corner reading the floor color and distance, showing a photo, and saying what it found (add `robot_api.py` with it) | Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED |
+| `remote/robot_detect.py` | Looking around with YOLO object detection run on the laptop, saying what it sees (add `robot_api.py`, and `remote_vision.py` with **Local** checked) | 64-bit robot; Sphero RVR, Pi camera; Ultralytics on the laptop |
+| `robot_api/sensor_check.py` | The Robot API: reading the distance and ambient light and showing the distance on the OLED (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Qwiic VL53L1X, Qwiic OLED |
+| `robot_api/square_tour.py` | The Robot API: driving a square with colored lights, then at each corner reading the floor color and distance, showing a photo, and saying what it found (add `robot_api.py` with it) | 64-bit robot; Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED |
+| `robot_api/lights.py` | The Robot API: every light by name with `set_individual_led()`, colors on all lights, a blinking turn signal, and `with Robot() as robot:`; also runs without hardware (`--simulate`) (add `robot_api.py` with it) | 64-bit robot; Sphero RVR |
+| `robot_api/drive_basics.py` | The Robot API: driving forward and backward, headings, turning in place, and `reset_heading()`; also runs without hardware (`--simulate`) (add `robot_api.py` with it) | 64-bit robot; Sphero RVR |
+| `robot_api/obstacle_stop.py` | The Robot API: driving in short steps, measuring the distance between them, slowing and stopping before an obstacle, and graphing the distance; also runs without hardware (`--simulate`) (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Qwiic VL53L1X, Qwiic OLED |
+| `robot_api/position_drive.py` | The Robot API: driving to target positions with `drive_to()`, waiting for arrival with `read_position()`, and drawing the path (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Qwiic OLED |
+| `robot_api/light_sensor.py` | The Robot API: light level, UV count, and UV index from the LTR390, graphed beside the RVR's own light sensor, with headlights that come on in the dark (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Adafruit LTR390, Qwiic OLED |
+| `robot_api/camera_color_finder.py` | The Robot API: finding the largest patch of a color in `get_camera_image()` with OpenCV, boxing it, and turning toward it (an argument picks the color) (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Pi camera, Qwiic OLED |
+| `robot_api/video_stream.py` | The Robot API and runner_io's `video()`: live video from the camera with `start_video_stream()`, shown in the app's video panel (and in a web browser) (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Pi camera, Qwiic OLED |
+| `robot_api/mission_template.py` | The Robot API: a starting point for a mission of your own, laid out as settings, small functions, and a measure-decide-act loop with a state; also runs without hardware (`--simulate`) (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Qwiic VL53L1X, Qwiic OLED |
 | `feather/feather_hello.py` | Running on a Feather: `input()` typed in the output, `say()`, and a graph from `print((a, b))` tuples, as in Mu Editor's plotter (choose **Feather (USB)**) | Adafruit Feather with CircuitPython 7 or newer |
 | `feather/feather_voice_color.py` | Listening on the laptop while the Feather keeps working: say a color and the screen turns that color (choose **Feather (USB)**) | A computer with a microphone; Adafruit Feather with a built-in screen (ESP32-S3 TFT) |
 
-The robot examples time their drives with their own loop rather than the SDK's `drive_forward_seconds`, whose
-timer can fail to stop when a drive starts within a few seconds of the end of a minute.
+The `rvr/` and `showcase/` examples time their drives with their own loop rather than the SDK's
+`drive_forward_seconds`, whose timer can fail to stop when a drive starts within a few seconds of the end of a minute.
+The Robot API's `drive()` uses `drive_forward_seconds`, which the 64-bit robot image's copy of the SDK fixes.
 
 ### The Robot API
 
-`robot_api/robot_api.py` wraps the robot's hardware in one `Robot` class with simple commands (`drive`, `stop`,
-`set_all_led`, `set_individual_led`, `read_distance`, `read_ambient_light`, `read_floor_color_name`,
-`setOLED_two_lines`, `take_picture`, `cleanup`), so student scripts do not call the Sphero SDK or the sensor
-libraries directly. `read_distance()` returns millimeters, or `None` when the sensor has no trustworthy reading
-(usually because nothing is in range), so check for `None` before using the number. Students add `robot_api.py`
-together with their script; both are copied to the Pi for each run. The app itself knows nothing about it, so each student's copy can be changed without affecting anyone else.
-`Robot(simulation=True)` runs a script without hardware, printing what the robot would do and asking for sensor
-values.
+`robot_api/robot_api.py` wraps the robot's hardware in one `Robot` class with simple commands, so student scripts
+do not call the Sphero SDK or the sensor libraries directly. Students add `robot_api.py` together with their script;
+both are copied to the Pi for each run. The app itself knows nothing about it, so each student's copy can be changed
+without affecting anyone else. It uses Picamera2, OpenCV, and the Adafruit LTR390 library, so it runs only on the
+64-bit robots.
+
+| Commands | What they do |
+| :--- | :--- |
+| `Robot(use_oled, use_distance_sensor, use_camera, use_light_sensor, simulation)` | Starts the RVR and the parts that are on (all but the light sensor by default). Leave off the parts a script does not use |
+| `drive(speed, heading, seconds)`, `drive_backward_seconds(speed, heading, seconds)` | Turn to face a heading (degrees clockwise from the start), then drive; speed 0 to 255. Speed 0 turns in place |
+| `stop()`, `reset_heading()` | Stop, still facing the same way; make the way the robot faces now heading 0 |
+| `reset_position()`, `drive_to(x, y, speed, final_heading)`, `read_position()` | Position in meters (x right, y forward from the reset), speed in meters per second, `final_heading` counterclockwise. `drive_to()` returns before the robot arrives |
+| `set_all_led(r, g, b)`, `set_individual_led(name, r, g, b)` | Lights; `Robot.LED_NAMES` lists the names |
+| `read_distance()` | Millimeters to the nearest thing ahead, or `None` when the sensor has no trustworthy reading (usually because nothing is in range), so check for `None` before using the number |
+| `read_ambient_light()`, `read_floor_color_rgb()`, `read_floor_color_name()` | The RVR's own light and floor color sensors |
+| `get_light_level()`, `get_uv_level()`, `get_uv_index()` | The Adafruit LTR390: lux, raw UV count, estimated UV index (`use_light_sensor=True`) |
+| `setOLED(text)`, `setOLED_two_lines(line1, line2)` | Text on the OLED |
+| `take_picture(file)`, `get_camera_image()` | A photo saved to a file, or as an OpenCV image |
+| `start_video_stream(port)`, `stop_video_stream()` | Live video at `http://<robot>:8001/video` and a picture at `/snapshot` (no password: trusted networks only). runner_io's `video(8001)` shows it in the app |
+| `wait(seconds)`, `cleanup()` | Pause; stop everything and release the hardware |
+
+`Robot(simulation=True)` runs without the hardware (still on the robot), printing what the robot would do (driving,
+lights, the OLED's text) and asking for each sensor reading. `drive_to()` sets the simulated position. The camera
+does not work in simulation.
 
 Create the `Robot` inside `try:` and clean up in `finally:`, so Stop always stops the motors:
 
@@ -143,3 +168,6 @@ finally:
     if robot is not None:
         robot.cleanup()
 ```
+
+`with Robot(...) as robot:` does the same: it calls `cleanup()` when the block ends (see `robot_api/lights.py`).
+`robot_api/mission_template.py` is a working starting point for a mission of the student's own.

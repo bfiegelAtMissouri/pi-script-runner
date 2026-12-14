@@ -45,6 +45,7 @@ class Robot:
         self.ambient_light = None
         self.detected_color = None
         self.position = None
+        self.heading = 0        # the heading of the last drive; stop() holds it so the robot does not turn
 
         print("Initializing robot...")
 
@@ -53,21 +54,27 @@ class Robot:
             return
         
       
-        # ORDER IS IMPORTANT
-        if self.use_oled:
-            self._initialize_oled()
-        
-        self._initialize_rvr()
-        
-        if self.use_distance_sensor:
-            self._initialize_distance_sensor()
-        if self.use_camera:
-            self._initialize_camera()
-        if self.use_light_sensor:
-            self._initialize_light_sensor()
-        if self.use_oled:
-            self.setOLED("Robot Ready!")
-      
+        # If any part fails to start, release the parts that did start, so the RVR connection is not left open
+        # and the next run can use the robot.
+        try:
+            # ORDER IS IMPORTANT
+            if self.use_oled:
+                self._initialize_oled()
+
+            self._initialize_rvr()
+
+            if self.use_distance_sensor:
+                self._initialize_distance_sensor()
+            if self.use_camera:
+                self._initialize_camera()
+            if self.use_light_sensor:
+                self._initialize_light_sensor()
+            if self.use_oled:
+                self.setOLED("Robot Ready!")
+        except BaseException:
+            self.cleanup()
+            raise
+
         print("Robot ready.")
 
     # -------------------------
@@ -94,7 +101,10 @@ class Robot:
 
         self.distance_sensor = QwiicVL53L1X()
 
-        self.distance_sensor.sensor_init()
+        # sensor_init() returns None (older library versions) or 0 when the sensor answered.
+        if self.distance_sensor.sensor_init() not in (None, 0):
+            self.distance_sensor = None
+            raise RuntimeError("The distance sensor did not respond. Check its Qwiic cable.")
         
     def _initialize_light_sensor(self):
         """Initialize the external Adafruit LTR390 over I2C."""
@@ -168,11 +178,22 @@ class Robot:
     def _clamp(value, low, high):
         return max(low, min(high, int(value)))
 
+    @staticmethod
+    def _ask_number(prompt):
+        """In simulation mode: asks for a sensor value until a number is typed."""
+        while True:
+            text = input(prompt).strip()
+            try:
+                return float(text)
+            except ValueError:
+                print("Type a number, for example 120.")
+
     def drive(self, speed, heading, duration):
         """Drive using speed 0-255, heading 0-359 degrees, and seconds."""
         speed = self._clamp(speed, 0, 255)
         heading = int(heading) % 360
         duration = max(0.0, float(duration))
+        self.heading = heading
 
         if self.simulation_mode:
             print(f"Driving: speed={speed}, heading={heading}, duration={duration}")
@@ -190,6 +211,7 @@ class Robot:
 
     def reset_heading(self):
         """Make the robot's current direction heading zero"""
+        self.heading = 0
         if self.simulation_mode:
             print("Heading reset to 0")
             return
@@ -215,6 +237,7 @@ class Robot:
         speed = self._clamp(speed, 0,255)
         heading = int(heading) % 360
         duration = max(0.0, float(duration))
+        self.heading = heading
 
         if self.simulation_mode:
             print( 
@@ -247,6 +270,8 @@ class Robot:
             self.position = (x, y)
             return
 
+        # final_heading counts counterclockwise (90 = left), drive() headings clockwise (90 = right).
+        self.heading = (-final_heading) % 360
         self.rvr.drive_to_position_si(
             final_heading,
             x,
@@ -256,20 +281,27 @@ class Robot:
         )
 
     def stop(self):
-        """Stop the RVR immediately."""
+        """Stop the RVR immediately, still facing the heading it was driving."""
         if self.simulation_mode:
             print("Robot stopped.")
             return
         
         if self.rvr is not None:
+            # Speed 0 at a heading turns the robot to face it, so stop at the heading it was driving.
             self.rvr.drive_with_heading(
                 speed=0,
-                heading=0,
+                heading=self.heading,
                 flags=0
             )
 
     def read_position(self, timeout=3):
         """Return locator data from the RVR."""
+
+        if self.simulation_mode:
+            # drive_to() sets the simulated position; driving by time does not change it.
+            if self.position is None:
+                self.position = (0.0, 0.0)
+            return self.position
 
         self.position = None
 
@@ -345,20 +377,59 @@ class Robot:
         )
 
     def read_distance(self):
-        """Take one VL53L1X reading and return distance in millimeters."""
+        """
+        Take one VL53L1X reading and return the distance in millimeters, or None when the sensor has no
+        trustworthy reading: usually because nothing is in range, so the light it sends out does not come back
+        strongly enough. Check for None before using the number, for example:
+
+            distance = robot.read_distance()
+            if distance is None:
+                print("Nothing in range")
+            elif distance < 300:
+                print("Close!")
+        """
         if self.simulation_mode:
-            return float(input("Enter simulated distance in millimeters: "))
+            while True:
+                text = input("Enter simulated distance in millimeters (Enter for nothing in range): ").strip()
+                if not text:
+                    return None
+                try:
+                    return float(text)
+                except ValueError:
+                    print("Type a number, or press Enter for nothing in range.")
         if self.distance_sensor is None:
             raise RuntimeError("This Robot was started without a distance sensor.")
 
         self.distance_sensor.start_ranging()
         try:
-            time.sleep(0.05)
-            return float(self.distance_sensor.get_distance())
+            # Wait for the measurement to finish; reading earlier returns an old or empty value.
+            deadline = time.monotonic() + 1.0
+            while not self.distance_sensor.check_for_data_ready():
+                if deadline < time.monotonic():
+                    raise RuntimeError("No reading from the distance sensor.")
+                time.sleep(0.005)
+            distance = self.distance_sensor.get_distance()
+            # The sensor always gives a number; its range status says whether to trust it (0 = valid). With
+            # nothing in range the status is a failure and the number is meaningless.
+            status = self.distance_sensor.get_range_status()
+            self.distance_sensor.clear_interrupt()
+            return float(distance) if 0 == status else None
         finally:
             self.distance_sensor.stop_ranging()
     
+    def _check_oled(self):
+        """Returns False in simulation mode (the text is printed instead); raises if there is no OLED."""
+        if self.simulation_mode:
+            return False
+        if self.oled is None:
+            raise RuntimeError("This Robot was started without the OLED; use Robot(use_oled=True).")
+        return True
+
     def setOLED(self, message):
+        """Display one line of text on the OLED."""
+        if not self._check_oled():
+            print(f"OLED: {message}")
+            return
         self.oled.clear(self.oled.PAGE)
         self.oled.set_cursor(0, 0)
         self.oled.print(str(message))
@@ -366,6 +437,9 @@ class Robot:
 
     def setOLED_two_lines(self, line1, line2):
         """Display two lines of text on the OLED."""
+        if not self._check_oled():
+            print(f"OLED: {line1} / {line2}")
+            return
 
         self.oled.clear(self.oled.PAGE)
         self.oled.set_cursor(0, 0)
@@ -376,24 +450,33 @@ class Robot:
 
     def get_light_level(self):
         """Return external LTR390 ambient illumination in lux."""
+        if self.simulation_mode:
+            return self._ask_number("Enter simulated light level in lux: ")
         if self.light_sensor is None:
             raise RuntimeError("LTR390 not initialized; use Robot(use_light_sensor=True).")
         return self.light_sensor.lux
 
     def get_uv_level(self):
         """Return the external LTR390 raw UV sensor count (not UV index)."""
+        if self.simulation_mode:
+            return self._ask_number("Enter simulated UV count: ")
         if self.light_sensor is None:
             raise RuntimeError("LTR390 not initialized; use Robot(use_light_sensor=True).")
         return self.light_sensor.uvs
 
     def get_uv_index(self):
         """Return the LTR390 estimated UV index; not a safety-grade reading."""
+        if self.simulation_mode:
+            return self._ask_number("Enter simulated UV index: ")
         if self.light_sensor is None:
             raise RuntimeError("LTR390 not initialized; use Robot(use_light_sensor=True).")
         return self.light_sensor.uvi
 
     def read_ambient_light(self, timeout=3):
         """Return one ambient light measurement."""
+
+        if self.simulation_mode:
+            return self._ask_number("Enter simulated RVR ambient light: ")
 
         self.ambient_light = None
 
@@ -423,6 +506,13 @@ class Robot:
 
     def read_floor_color_rgb(self, timeout=3):
         """Return the floor color detected by the RVR as (R, G, B)."""
+
+        if self.simulation_mode:
+            return (
+                self._clamp(self._ask_number("Enter simulated floor red (0-255): "), 0, 255),
+                self._clamp(self._ask_number("Enter simulated floor green (0-255): "), 0, 255),
+                self._clamp(self._ask_number("Enter simulated floor blue (0-255): "), 0, 255),
+            )
 
         self.detected_color = None
 
@@ -481,21 +571,26 @@ class Robot:
         else:
             return "unknown"
 
+    def _check_camera(self):
+        if self.simulation_mode:
+            raise RuntimeError("The camera does not work in simulation mode.")
+        if self.camera is None:
+            raise RuntimeError("Camera is not initialized; use Robot(use_camera=True).")
+
     def take_picture(self, filename="/tmp/robot_image.jpg"):
         """Take a picture and save it to a file."""
 
-        if self.camera is None:
-                raise RuntimeError("Camera is not initialized.")
+        self._check_camera()
 
-        self.camera.capture_file(filename)
+        with self._camera_lock:
+            self.camera.capture_file(filename)
 
         return filename
    
     def get_camera_image(self):
         """Take a picture and return it as an OpenCV image."""
 
-        if self.camera is None:
-            raise RuntimeError("Camera is not initialized.")
+        self._check_camera()
 
         with self._camera_lock:
             image = self.camera.capture_array()
@@ -522,8 +617,7 @@ class Robot:
         Browser URLs: http://PI_IP:PORT/snapshot and http://PI_IP:PORT/video
         No authentication: use only on a trusted classroom network.
         """
-        if self.camera is None:
-            raise RuntimeError("Camera is not initialized.")
+        self._check_camera()
         if self._video_server is not None:
             raise RuntimeError("Video stream is already running.")
         robot = self

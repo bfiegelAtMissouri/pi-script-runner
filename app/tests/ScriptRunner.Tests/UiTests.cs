@@ -159,6 +159,102 @@ public sealed class UiTests
         Directory.Delete(settingsFolder, true);
     }
 
+    /// <summary>
+    /// runner_io's video(): a script on the Pi starts an MJPEG server, as robot_api's start_video_stream() does, and
+    /// the video panel shows its pictures, keeps one, and closes when the run ends.
+    /// </summary>
+    [Fact]
+    public async Task VideoFromThePiThroughTheScreen()
+    {
+        string? host = Environment.GetEnvironmentVariable("SCRIPT_RUNNER_TEST_SSH_HOST");
+        string? password = Environment.GetEnvironmentVariable("SCRIPT_RUNNER_TEST_SSH_PASSWORD");
+        Assert.SkipWhen(string.IsNullOrEmpty(host) || string.IsNullOrEmpty(password),
+            "SCRIPT_RUNNER_TEST_SSH_* environment variables are not set");
+
+        string settingsFolder = Directory.CreateTempSubdirectory("script-runner-ui").FullName;
+        ScriptRunner.App.App.Platform = new PlatformServices(new RecordingSpeech(), new SilentAudio(), new NoSecretStore(), settingsFolder);
+        Dispatcher ui = await HeadlessApp.StartAsync();
+        CancellationToken cancel = TestContext.Current.CancellationToken;
+        MainViewModel? model = null;
+        Window? window = null;
+
+        const string Script = """
+            import threading
+            import time
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from runner_io import video
+
+            PICTURE = open("dot.jpg", "rb").read()
+
+            class Camera(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.end_headers()
+                    try:
+                        while True:
+                            self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n"
+                                             % len(PICTURE) + PICTURE + b"\r\n")
+                            self.wfile.flush()
+                            time.sleep(0.1)
+                    except OSError:
+                        pass
+
+                def log_message(self, *args):
+                    pass
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), Camera)
+            server.daemon_threads = True
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            video(server.server_address[1])
+            print("serving")
+            time.sleep(60)
+            """;
+
+        await ui.InvokeAsync(() =>
+        {
+            model = new MainViewModel(ScriptRunner.App.App.Platform);
+            window = new Window { Width = 1000, Height = 700, Content = new MainView { DataContext = model } };
+            window.Show();
+            model.Host = host!;
+            model.Port = Environment.GetEnvironmentVariable("SCRIPT_RUNNER_TEST_SSH_PORT") ?? "22";
+            model.User = Environment.GetEnvironmentVariable("SCRIPT_RUNNER_TEST_SSH_USER") ?? "pi";
+            model.Secret = password!;
+            model.AddFiles(new[]
+            {
+                ("dot.jpg", File.ReadAllBytes(Path.Combine(ConnectionTests.RepoRoot(), "tests", "data", "dot.jpg"))),
+                ("camera.py", Encoding.UTF8.GetBytes(Script.Replace("\r\n", "\n"))),
+            });
+            model.RunCommand.Execute(null);
+        }, DispatcherPriority.Normal, cancel);
+        MainViewModel viewModel = model!;
+
+        await WaitUntil(ui, viewModel, () => viewModel.VideoFrame is not null);
+        await ui.InvokeAsync(() =>
+        {
+            Assert.True(viewModel.HasVideo);
+            Assert.StartsWith("Live video from http://", viewModel.VideoText, StringComparison.Ordinal);
+            Assert.Contains("[Video from http://", viewModel.OutputText, StringComparison.Ordinal);
+            Assert.DoesNotContain("@@runner", viewModel.OutputText, StringComparison.Ordinal);
+            viewModel.KeepVideoFrameCommand.Execute(null);
+            Assert.Single(viewModel.ShownFiles);
+            Assert.NotNull(viewModel.CurrentImage);
+            ui.RunJobs();
+            using var frame = window!.CaptureRenderedFrame();
+            frame?.Save(Path.Combine(AppContext.BaseDirectory, "ui-video.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            viewModel.StopCommand.Execute(null);
+        }, DispatcherPriority.Normal, cancel);
+        await WaitUntil(ui, viewModel, () => !viewModel.IsRunning);
+        await ui.InvokeAsync(() =>
+        {
+            Assert.False(viewModel.HasVideo);                                    // the panel closes with the run
+            Assert.Null(viewModel.VideoFrame);
+            window!.Close();
+        }, DispatcherPriority.Normal, cancel);
+        await viewModel.ShutdownAsync();
+        Directory.Delete(settingsFolder, true);
+    }
+
     internal static async Task WaitUntil(Dispatcher ui, MainViewModel model, Func<bool> condition)
     {
         var watch = Stopwatch.StartNew();

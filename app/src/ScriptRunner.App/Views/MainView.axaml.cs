@@ -37,35 +37,38 @@ public partial class MainView : UserControl
                         FitFileList();
                     }
                     else if (nameof(MainViewModel.HasPlot) == e.PropertyName ||
-                             nameof(MainViewModel.HasDrawing) == e.PropertyName)
+                             nameof(MainViewModel.HasDrawing) == e.PropertyName ||
+                             nameof(MainViewModel.HasVideo) == e.PropertyName)
                     {
-                        ShowGraphs(model.HasPlot, model.HasDrawing);
+                        ShowGraphs(model.HasPlot, model.HasDrawing, model.HasVideo);
                     }
                 };
                 FitFileList();
-                ShowGraphs(model.HasPlot, model.HasDrawing);
+                ShowGraphs(model.HasPlot, model.HasDrawing, model.HasVideo);
             }
         };
     }
 
     /// <summary>
-    /// Gives the graph two fifths of the height below the controls (the drawing, which needs more, three fifths) and
-    /// the output the rest, or the output all of it when there is neither. The graph and the drawing share the width
-    /// when there are both. The splitters change the shares.
+    /// Gives the graph two fifths of the height below the controls (the drawing or the video, which need more, three
+    /// fifths) and the output the rest, or the output all of it when there is none. The graph, the drawing, and the
+    /// video share the width when there are several. The splitters change the shares.
     /// </summary>
-    private void ShowGraphs(bool hasPlot, bool hasDrawing)
+    private void ShowGraphs(bool hasPlot, bool hasDrawing, bool hasVideo)
     {
-        bool any = hasPlot || hasDrawing;
+        bool any = hasPlot || hasDrawing || hasVideo;
         RowDefinitions rows = OutputArea.RowDefinitions;
-        rows[0].Height = any ? new GridLength(hasDrawing ? 4.5 : 2, GridUnitType.Star) : new GridLength(0);
+        rows[0].Height = any ? new GridLength(hasDrawing || hasVideo ? 4.5 : 2, GridUnitType.Star) : new GridLength(0);
         rows[0].MinHeight = any ? 100 : 0;
         rows[1].Height = any ? new GridLength(8) : new GridLength(0);
         rows[2].Height = new GridLength(3, GridUnitType.Star);
         rows[2].MinHeight = 80;
         ColumnDefinitions columns = GraphsArea.ColumnDefinitions;
         columns[0].Width = hasPlot ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        columns[1].Width = hasPlot && hasDrawing ? new GridLength(8) : new GridLength(0);
+        columns[1].Width = hasPlot && (hasDrawing || hasVideo) ? new GridLength(8) : new GridLength(0);
         columns[2].Width = hasDrawing ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        columns[3].Width = hasDrawing && hasVideo ? new GridLength(8) : new GridLength(0);
+        columns[4].Width = hasVideo ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
     }
 
     /// <summary>Applies the chosen file list height, kept to two thirds of the screen when the screen is smaller.</summary>
