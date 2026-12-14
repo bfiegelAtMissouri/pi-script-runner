@@ -7,6 +7,8 @@ import sys
 import time
 import cv2
 import threading
+import board
+import adafruit_ltr390
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import qwiic_oled_display
@@ -22,16 +24,18 @@ from picamera2 import Picamera2
 class Robot:
     """Simple wrapper around the Sphero RVR and SparkFun VL53L1X sensor."""
 
-    def __init__(self, simulation=False, use_oled = True, use_distance_sensor=True, use_camera = True):
+    def __init__(self, simulation=False, use_oled = True, use_distance_sensor=True, use_camera = True, use_light_sensor=False):
         self.simulation_mode = bool(simulation)
         self.use_oled = bool(use_oled)
         self.use_distance_sensor = bool(use_distance_sensor)
         self.use_camera = bool(use_camera)
+        self.use_light_sensor = bool(use_light_sensor)
         
         self.oled = None
         self.rvr = None
         self.distance_sensor = None
         self.camera = None
+        self.light_sensor = None
         self._camera_lock = threading.Lock()
         self._video_server = None
         self._video_thread = None
@@ -59,6 +63,8 @@ class Robot:
             self._initialize_distance_sensor()
         if self.use_camera:
             self._initialize_camera()
+        if self.use_light_sensor:
+            self._initialize_light_sensor()
         if self.use_oled:
             self.setOLED("Robot Ready!")
       
@@ -90,6 +96,10 @@ class Robot:
 
         self.distance_sensor.sensor_init()
         
+    def _initialize_light_sensor(self):
+        """Initialize the external Adafruit LTR390 over I2C."""
+        self.light_sensor = adafruit_ltr390.LTR390(board.I2C())
+
     def _initialize_camera(self):
         """Intialize the Raspberry Pi Camera"""
         self.camera = Picamera2()
@@ -364,6 +374,24 @@ class Robot:
         self.oled.print(str(line2))
         self.oled.display()
 
+    def get_light_level(self):
+        """Return external LTR390 ambient illumination in lux."""
+        if self.light_sensor is None:
+            raise RuntimeError("LTR390 not initialized; use Robot(use_light_sensor=True).")
+        return self.light_sensor.lux
+
+    def get_uv_level(self):
+        """Return the external LTR390 raw UV sensor count (not UV index)."""
+        if self.light_sensor is None:
+            raise RuntimeError("LTR390 not initialized; use Robot(use_light_sensor=True).")
+        return self.light_sensor.uvs
+
+    def get_uv_index(self):
+        """Return the LTR390 estimated UV index; not a safety-grade reading."""
+        if self.light_sensor is None:
+            raise RuntimeError("LTR390 not initialized; use Robot(use_light_sensor=True).")
+        return self.light_sensor.uvi
+
     def read_ambient_light(self, timeout=3):
         """Return one ambient light measurement."""
 
@@ -413,7 +441,7 @@ class Robot:
 
             if time.time() - start_time > timeout:
 
-                elf.rvr.enable_color_detection(is_enabled=False)
+                self.rvr.enable_color_detection(is_enabled=False)
                 self.rvr.sensor_control.stop()
 
                 raise RuntimeError(
@@ -488,7 +516,7 @@ class Robot:
             raise RuntimeError("Could not encode camera frame.")
         return encoded.tobytes()
 
-    def start_video_stream(self, port=8000, host="0.0.0.0"):
+    def start_video_stream(self, port=8001, host="0.0.0.0"):
         """Start a local-network HTTP snapshot and MJPEG server in the background.
 
         Browser URLs: http://PI_IP:PORT/snapshot and http://PI_IP:PORT/video
@@ -587,7 +615,8 @@ class Robot:
             self.set_all_led(0, 0, 0)
 
         # Close the RVR SDK connection
-        self.rvr.close()
+        if self.rvr is not None:
+            self.rvr.close()
 
     # Clear OLED
         if self.oled is not None:
