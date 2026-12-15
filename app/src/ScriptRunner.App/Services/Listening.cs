@@ -17,10 +17,13 @@ public interface ISpeechListener
     /// script wrote it (any words when <paramref name="phrases"/> is null); messages for the user go to
     /// <paramref name="notice"/>. Both are called on a background thread. Audio is ignored while
     /// <paramref name="isQuiet"/> is false (the app is speaking or playing a sound), so the app does not hear itself.
+    /// <paramref name="silence"/> is called with true and the microphone's name when the microphone has sent only
+    /// silence for <see cref="SilenceWatch.Patience"/> (blocked by privacy settings, muted, or the wrong device),
+    /// and with false when sound arrives again.
     /// Throws <see cref="ListeningException"/> with a message for the user when listening cannot start.
     /// </summary>
     Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
-                    CancellationToken cancellationToken = default);
+                    Action<bool, string>? silence = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops listening (the microphone is released). Does nothing when not listening.</summary>
     void Stop();
@@ -35,7 +38,51 @@ public interface IMicrophone
     /// </summary>
     int Start(Action<short[]> audio);
 
+    /// <summary>The name of the microphone the last <see cref="Start"/> opened, for messages.</summary>
+    string Name { get; }
+
     void Stop();
+}
+
+/// <summary>
+/// Notices a microphone that sends only silence. Windows and macOS give a program digital silence, without an
+/// error, when their privacy settings keep it from the microphone; a muted microphone does the same. A working
+/// microphone always picks up some noise, even in a quiet room.
+/// </summary>
+public sealed class SilenceWatch(int rate)
+{
+    /// <summary>Samples this close to zero count as silence (of 32767).</summary>
+    public const int SilentPeak = 4;
+
+    /// <summary>How long only silence must arrive before it is reported.</summary>
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
+
+    private readonly long needed = (long)(Patience.TotalSeconds * rate);
+    private long silentSamples;
+
+    public bool IsSilent { get; private set; }
+
+    /// <summary>Takes the next audio; returns true when <see cref="IsSilent"/> changed.</summary>
+    public bool Add(short[] samples)
+    {
+        foreach (short sample in samples)
+        {
+            if (SilentPeak < Math.Abs((int)sample))
+            {
+                silentSamples = 0;
+                bool changed = IsSilent;
+                IsSilent = false;
+                return changed;
+            }
+        }
+        silentSamples += samples.Length;
+        if (IsSilent || silentSamples < needed)
+        {
+            return false;
+        }
+        IsSilent = true;
+        return true;
+    }
 }
 
 /// <summary>Listening could not start; the message is for the user.</summary>
@@ -150,7 +197,7 @@ public sealed class VoskListener : ISpeechListener
     }
 
     public async Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
-                                 CancellationToken cancellationToken = default)
+                                 Action<bool, string>? silence = null, CancellationToken cancellationToken = default)
     {
         Stop();
         Vosk.Model loaded = await LoadModelAsync(notice, cancellationToken);
@@ -176,7 +223,9 @@ public sealed class VoskListener : ISpeechListener
             microphone.Stop();
             throw new ListeningException("The speech recognizer could not start: " + error.Message, error);
         }
-        var thread = new Thread(() => Recognize(queue, recognizer, plan, heard, rate))
+        string microphoneName = microphone.Name;
+        var thread = new Thread(() => Recognize(queue, recognizer, plan, heard, rate,
+                                                silent => silence?.Invoke(silent, microphoneName)))
         {
             IsBackground = true, Name = "Speech recognition",
         };
@@ -211,15 +260,20 @@ public sealed class VoskListener : ISpeechListener
     /// <see cref="QuietTail"/> after (measured in audio, so a busy computer does not change it).
     /// </summary>
     private static void Recognize(BlockingCollection<Chunk> queue, Vosk.VoskRecognizer recognizer, PhrasePlan plan,
-                                  Action<string> heard, int rate)
+                                  Action<string> heard, int rate, Action<bool> silence)
     {
         using (recognizer)
         {
+            var watch = new SilenceWatch(rate);
             long skip = 0;                              // samples still to skip after the app's sound
             long tail = (long)(QuietTail.TotalSeconds * rate);
             bool interrupted = false;
             foreach ((short[] samples, bool quiet) in queue.GetConsumingEnumerable())
             {
+                if (watch.Add(samples))
+                {
+                    silence(watch.IsSilent);
+                }
                 if (!quiet)
                 {
                     skip = tail;

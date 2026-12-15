@@ -193,8 +193,11 @@ recognizer only ever hears those; with `listen.start()` and no phrases, any text
   40 MB, Apache 2.0 license) from alphacephei.com into its data folder (`speech` beside `settings.json`) and uses
   it from then on.
 - **Microphone permission:** macOS asks the first time whether Script Runner may use the microphone. On Windows,
-  **Settings > Privacy & security > Microphone** must allow desktop apps to use it; when it does not, the app hears
-  nothing.
+  **Settings > Privacy & security > Microphone** must allow desktop apps to use it. When the system keeps the app
+  from the microphone, or the microphone is muted, the app gets only silence (not an error). After 3 seconds of
+  nothing but silence the panel and the output say so, name the microphone, and give the steps for this system:
+  the privacy setting, the input device and its volume, the mute key, then reopening Script Runner (the app reads
+  the list of microphones when it starts). The panel returns to normal when sound arrives.
 - **The app's own sound:** listening pauses while the app speaks a `say()` or plays a `play()` sound, and for 0.4
   seconds after, so the app does not hear itself.
 - **Android:** the Android app does not use the microphone; the panel opens without it, so phrases can still be

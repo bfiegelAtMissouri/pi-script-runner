@@ -17,6 +17,8 @@ internal sealed class PortAudioMicrophone : IMicrophone
     private PortAudioSharp.Stream? stream;
     private PortAudioSharp.Stream.Callback? callback;      // kept here, so it is not collected while PortAudio calls it
 
+    public string Name { get; private set; } = "";
+
     public int Start(Action<short[]> audio)
     {
         lock (gate)
@@ -31,6 +33,7 @@ internal sealed class PortAudioMicrophone : IMicrophone
                     throw new ListeningException("No microphone was found. Connect one, or turn on the computer's built-in microphone, and run again.");
                 }
                 DeviceInfo info = PortAudio.GetDeviceInfo(device);
+                Name = info.name ?? "";
                 int rate = (int)Math.Round(info.defaultSampleRate);
                 PortAudioException? last = null;
                 foreach (int channels in new[] { 1, 2 })

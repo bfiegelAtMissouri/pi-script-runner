@@ -294,6 +294,9 @@
           <TextBlock Text="{Binding ListeningText}" FontWeight="SemiBold" Classes="label" AutomationProperties.Name="Listening" />
           <TextBlock Text="{Binding MicrophoneText}" Opacity="0.75" Classes="label" TextWrapping="Wrap" />
         </WrapPanel>
+        <TextBlock Text="{Binding MicrophoneAdvice}" TextWrapping="Wrap" Margin="0,2,0,4"
+                   IsVisible="{Binding MicrophoneAdvice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   AutomationProperties.Name="Microphone advice" />
         <ItemsControl ItemsSource="{Binding ListenPhrases}" AutomationProperties.Name="Phrases to send as if heard">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>

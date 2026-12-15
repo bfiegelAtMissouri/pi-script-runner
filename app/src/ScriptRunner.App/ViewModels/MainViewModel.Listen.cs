@@ -42,6 +42,10 @@ public sealed partial class MainViewModel
     [ObservableProperty]
     public partial string MicrophoneText { get; set; } = "";
 
+    /// <summary>What to do about a microphone that sends only silence, or "".</summary>
+    [ObservableProperty]
+    public partial string MicrophoneAdvice { get; set; } = "";
+
     /// <summary>The script's phrases, as buttons that send a phrase as if heard; empty when any words are heard.</summary>
     public ObservableCollection<string> ListenPhrases { get; } = new();
 
@@ -86,7 +90,8 @@ public sealed partial class MainViewModel
             return;
         }
         IsListening = true;
-        MicrophoneText = "🎤 The microphone is on. Speech is recognized on this computer.";
+        MicrophoneText = MicrophoneOnText;
+        MicrophoneAdvice = "";
         _ = Task.Run(async () =>
         {
             try
@@ -94,7 +99,8 @@ public sealed partial class MainViewModel
                 await listener.StartAsync(phrases,
                     heard: phrase => ui.Post(() => Deliver(target, current, phrase, typed: false)),
                     notice: text => ui.Post(() => { Append("[Listening: " + text + "]\n"); ShowOutput(); }),
-                    isQuiet: AppIsQuiet);
+                    isQuiet: AppIsQuiet,
+                    silence: (silent, microphone) => ui.Post(() => ShowSilence(current, silent, microphone)));
                 if (current != Volatile.Read(ref listening))
                 {
                     listener.Stop();                    // stopped while it was starting
@@ -114,6 +120,60 @@ public sealed partial class MainViewModel
                 });
             }
         });
+    }
+
+    private const string MicrophoneOnText = "🎤 The microphone is on. Speech is recognized on this computer.";
+
+    /// <summary>The microphone sent only silence for a while (silent), or sound again.</summary>
+    private void ShowSilence(int current, bool silent, string microphone)
+    {
+        if (current != Volatile.Read(ref listening))
+        {
+            return;
+        }
+        if (!silent)
+        {
+            MicrophoneText = MicrophoneOnText;
+            MicrophoneAdvice = "";
+            Append("[Listening: the microphone hears sound now]\n");
+            return;
+        }
+        string advice = SilenceAdvice(microphone);
+        MicrophoneText = "⚠ The microphone sends only silence.";
+        MicrophoneAdvice = advice;
+        Append("[Listening: " + advice + "]\n");
+        ShowOutput();
+    }
+
+    /// <summary>
+    /// What to do when the microphone sends only silence: the operating system's privacy settings usually keep the
+    /// app from it (the app then gets silence, not an error), or the microphone is muted or not the one in use.
+    /// PortAudio reads the list of microphones once, so a change of microphone needs the app reopened.
+    /// </summary>
+    public static string SilenceAdvice(string microphone)
+    {
+        string which = 0 == microphone.Trim().Length ? "The microphone" : $"The microphone \"{microphone.Trim()}\"";
+        string fix;
+        if (OperatingSystem.IsWindows())
+        {
+            fix = "In Settings > Privacy & security > Microphone, turn on Microphone access and Let desktop apps " +
+                  "access your microphone. In Settings > System > Sound > Input, choose the microphone you speak into " +
+                  "and turn its volume up, and check that it is not muted (some laptops have a microphone mute key). " +
+                  "Then close and reopen Script Runner and run the script again.";
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            fix = "In System Settings > Privacy & Security > Microphone, turn on Script Runner. In System Settings > " +
+                  "Sound > Input, choose the microphone you speak into and turn its input volume up. Then quit and " +
+                  "reopen Script Runner and run the script again.";
+        }
+        else
+        {
+            fix = "In the system's sound settings, choose the microphone you speak into, unmute it, and turn its input " +
+                  "volume up. Then close and reopen Script Runner and run the script again.";
+        }
+        return which + " sends only silence, so nothing can be heard. " + fix +
+               " Until then, click a phrase or type one below.";
     }
 
     /// <summary>A phrase button: sends that phrase as if it had been heard.</summary>

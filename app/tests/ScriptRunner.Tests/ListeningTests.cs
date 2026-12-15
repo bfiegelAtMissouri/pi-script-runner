@@ -107,10 +107,12 @@ public sealed class ListeningTests
         var listener = new VoskListener(microphone, new SpeechModelStore(settings));
         var heard = new List<string>();
         var notices = new List<string>();
+        bool sawSilence = false;
         await listener.StartAsync(new[] { "Stop", "Turn left", "take a picture!", "go forward", "drive the rvr" },
             heard: phrase => { lock (heard) { heard.Add(phrase); } },
             notice: text => { lock (notices) { notices.Add(text); } },
-            isQuiet: () => 1 != microphone.Playing, TestContext.Current.CancellationToken);
+            isQuiet: () => 1 != microphone.Playing, silence: (silent, _) => sawSilence |= silent,
+            cancellationToken: TestContext.Current.CancellationToken);
         await microphone.Finished.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         await Task.Delay(500, TestContext.Current.CancellationToken);
         listener.Stop();
@@ -121,7 +123,45 @@ public sealed class ListeningTests
         }
         Assert.Contains(notices, notice => notice.Contains("\"rvr\"", StringComparison.Ordinal));
         Assert.False(microphone.IsOn);
+        Assert.False(sawSilence);                                   // recorded speech is never digital silence
         Directory.Delete(settings, true);
+    }
+
+    [Fact]
+    public void NoticesAMicrophoneThatSendsOnlySilence()
+    {
+        const int Rate = 16000;
+        var watch = new SilenceWatch(Rate);
+        var silence = new short[Rate / 10];                         // a tenth of a second
+        var noise = new short[Rate / 10];
+        noise[50] = SilenceWatch.SilentPeak + 1;                    // the faint noise any working microphone has
+        var quietButOn = new short[Rate / 10];
+        quietButOn[7] = -SilenceWatch.SilentPeak;
+
+        int tenths = (int)(SilenceWatch.Patience.TotalSeconds * 10);
+        for (int i = 1; i < tenths; ++i)
+        {
+            Assert.False(watch.Add(silence));
+        }
+        Assert.True(watch.Add(silence));                            // reported once, at the patience
+        Assert.True(watch.IsSilent);
+        Assert.False(watch.Add(quietButOn));                        // still silence
+        Assert.True(watch.Add(noise));                              // sound again: reported
+        Assert.False(watch.IsSilent);
+        Assert.False(watch.Add(noise));
+        for (int i = 1; i < tenths; ++i)
+        {
+            Assert.False(watch.Add(silence));                       // the count started again with the noise
+        }
+        Assert.True(watch.Add(silence));
+
+        string advice = MainViewModel.SilenceAdvice("Microphone Array (Realtek(R) Audio)");
+        Assert.StartsWith("The microphone \"Microphone Array (Realtek(R) Audio)\" sends only silence", advice, StringComparison.Ordinal);
+        Assert.Contains("reopen Script Runner", advice, StringComparison.Ordinal);
+        Assert.Contains(OperatingSystem.IsWindows() ? "Let desktop apps access your microphone"
+                        : OperatingSystem.IsMacOS() ? "Privacy & Security > Microphone, turn on Script Runner"
+                        : "sound settings", advice, StringComparison.Ordinal);
+        Assert.StartsWith("The microphone sends", MainViewModel.SilenceAdvice(" "), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -185,7 +225,7 @@ public sealed class ListeningTests
         public bool Stopped { get; private set; }
 
         public Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
-                               CancellationToken cancellationToken = default)
+                               Action<bool, string>? silence = null, CancellationToken cancellationToken = default)
         {
             Phrases = phrases;
             _ = Task.Run(async () =>
@@ -216,6 +256,8 @@ public sealed class ListeningTests
         public bool IsOn => on;
 
         public int Playing { get; private set; } = -1;
+
+        public string Name => "Recorded speech";
 
         public int Start(Action<short[]> audio)
         {
