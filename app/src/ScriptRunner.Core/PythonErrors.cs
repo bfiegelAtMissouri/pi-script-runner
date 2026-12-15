@@ -178,9 +178,9 @@ public static partial class PythonErrors
         switch (module)
         {
             case "picamera":
-                return "The 64-bit robots use picamera2 instead of picamera (see examples/sensors/camera2_photo.py).";
+                return "The robots use picamera2 instead of picamera (see examples/sensors/camera2_photo.py).";
             case "picamera2":
-                return "The 32-bit robots use picamera instead of picamera2 (see examples/sensors/camera_photo.py).";
+                return "picamera2 is installed only on the 64-bit robots; run this script on one of those.";
             case "robot_api":
                 return "Add robot_api.py together with your script; it is copied to the robot each run.";
             case "torch" or "torchvision" or "ultralytics" or "pytesseract":

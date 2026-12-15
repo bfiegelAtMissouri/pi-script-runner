@@ -1,6 +1,5 @@
 """
-Camera test for 64-bit Bookworm (Picamera2): takes one photo and saves it.
-Run with:  python3 camera_test.py
+Take one photo with the Raspberry Pi camera (Picamera2, on the 64-bit robots), save it, and show it in the app.
 """
 import time
 

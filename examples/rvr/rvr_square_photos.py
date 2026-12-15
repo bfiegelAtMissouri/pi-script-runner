@@ -5,14 +5,14 @@ Each photo appears in the app as soon as it is taken, and the
 laptop says which corner it is. Pressing Stop (or Esc) stops the motors and
 closes the camera.
 
-Requires: the Sphero RVR SDK and a Raspberry Pi camera (the picamera library).
+Requires: a 64-bit robot with the Sphero RVR SDK and a Raspberry Pi camera (Picamera2).
 """
 import sys
 import time
 
 sys.path.append('/home/pi/sphero-sdk-raspberrypi-python')
 
-from picamera import PiCamera                 # noqa: E402
+from picamera2 import Picamera2               # noqa: E402
 from sphero_sdk import DriveFlagsBitmask      # noqa: E402
 from sphero_sdk import SpheroRvrObserver      # noqa: E402
 
@@ -53,7 +53,7 @@ def take_corner_photo(corner):
     """
     filename = "corner_%d.jpg" % corner
     time.sleep(SETTLE_SECONDS)
-    camera.capture(filename)
+    camera.capture_file(filename)
     say("Corner %d" % corner)
     show(filename)
     return filename
@@ -73,7 +73,9 @@ def square_with_photos(speed, heading, seconds):
 if '__main__' == __name__:
     try:
         rvr.wake()
-        camera = PiCamera(resolution=PHOTO_SIZE)
+        camera = Picamera2()
+        camera.configure(camera.create_still_configuration(main={"size": PHOTO_SIZE}))
+        camera.start()
         time.sleep(CAMERA_WARM_UP_SECONDS)
         rvr.reset_yaw()                       # the direction the robot faces now is heading 0
         square_with_photos(SPEED, START_HEADING, SECONDS_PER_SIDE)

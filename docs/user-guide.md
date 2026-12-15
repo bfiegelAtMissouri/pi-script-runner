@@ -94,7 +94,7 @@ when you press Stop (motors off, camera closed, sensors stopped).
 | `drawing/drawing_demo.py` | Drawing a map with `draw`: a room, a pretend robot moving along its path, markers of every shape, and the picture saved as an SVG file | Nothing |
 | `drawing/drawing_save_load.py` | Saving a drawing and carrying on in a later run: `draw.save()`, `draw.load()`, blanking and reloading the canvas, `remove()`, a background color, and sending `room.json` to the laptop to add with the script next time | Nothing |
 | `rvr/rvr_square.py` | Driving a square with spoken updates and a safe stop | Sphero RVR |
-| `rvr/rvr_square_photos.py` | Driving a square and showing a photo taken at each corner | Sphero RVR, Pi camera |
+| `rvr/rvr_square_photos.py` | Driving a square and showing a photo taken at each corner | 64-bit robot; Sphero RVR, Pi camera |
 | `rvr/color_detection.py` | Reading the color under the robot and saying the strongest of red, green, and blue | Sphero RVR |
 | `rvr/ambient_light.py` | Reporting the light level until Stop, saying "Bright" or "Dark" when it changes | Sphero RVR |
 | `rvr/rvr_position.py` | The RVR's own position tracking: driving a square to target positions, printing where it thinks it is at each corner, and drawing its reported path | Sphero RVR, matplotlib |
@@ -102,13 +102,12 @@ when you press Stop (motors off, camera closed, sensors stopped).
 | `rvr/voice_drive.py` | Driving by voice with `listen`: the laptop hears commands such as "go forward" and "turn left" while the robot keeps checking for obstacles; also runs without a robot (`--simulate`) | A computer with a microphone; Sphero RVR, Qwiic VL53L1X |
 | `sensors/distance_sensor.py` | Measuring distance until Stop, graphing it with `plot()`, and warning out loud when something is close | SparkFun Qwiic VL53L1X |
 | `sensors/oled_display.py` | Showing two lines of text on the display, cleared when you press Stop | SparkFun Qwiic OLED (128 x 32) |
-| `sensors/camera_photo.py` | Taking a photo and showing it | Pi camera |
-| `sensors/camera_dominant_color.py` | Showing a photo and saying whether red, green, or blue is strongest in it | Pi camera, numpy |
+| `sensors/camera_dominant_color.py` | Showing a photo and saying whether red, green, or blue is strongest in it | 64-bit robot, Pi camera |
 | `sensors/camera2_photo.py` | Taking a photo with Picamera2 and showing it | 64-bit robot, Pi camera |
 | `sensors/robot_ultralytics.py` | YOLO object detection on the Pi: finding and boxing the objects in a photo | 64-bit robot, Pi camera |
 | `sensors/robot_classify.py` | Classifying a photo (or an added picture) with a YOLO classification model: its five best guesses of what it shows | 64-bit robot, Pi camera |
 | `sensors/robot_ocr.py` | Reading the text in a photo (or an added picture) with Tesseract and printing it | 64-bit robot, Pi camera |
-| `showcase/explorer.py` | A mission using everything at once: explores while avoiding obstacles, photographs each obstacle, watches the floor for a target color, turns on its headlights in the dark, shows its state on the OLED and with its lights, and gives a spoken summary | Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED |
+| `showcase/explorer.py` | A mission using everything at once: explores while avoiding obstacles, photographs each obstacle, watches the floor for a target color, turns on its headlights in the dark, shows its state on the OLED and with its lights, and gives a spoken summary | 64-bit robot; Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED |
 | `remote/remote_basics.py` | `remote_execute()`: functions that run on the laptop, including one given a CSV file from the robot (add `remote_tools.py` with **Local** checked) | Nothing |
 | `remote/robot_detect.py` | Looking around with YOLO object detection run on the laptop, saying what it sees (add `robot_api.py`, and `remote_vision.py` with **Local** checked) | 64-bit robot; Sphero RVR, Pi camera; Ultralytics on the laptop |
 | `robot_api/sensor_check.py` | The Robot API: reading the distance and ambient light and showing the distance on the OLED (add `robot_api.py` with it) | 64-bit robot; Sphero RVR, Qwiic VL53L1X, Qwiic OLED |

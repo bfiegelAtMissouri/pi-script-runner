@@ -2,12 +2,11 @@
 Take a photo, work out whether red, green, or blue is strongest in it on
 average, show the photo, and say the answer.
 
-Requires: a Raspberry Pi camera, the picamera library, and numpy.
+Requires: a 64-bit robot with a Raspberry Pi camera (Picamera2, which brings numpy).
 """
 import time
 
-from picamera import PiCamera
-from picamera.array import PiRGBArray
+from picamera2 import Picamera2
 
 from runner_io import say, show
 
@@ -19,12 +18,11 @@ WARM_UP_SECONDS = 2            # lets the camera set its exposure
 def dominant_color(camera):
     """
     Purpose: find which color is strongest, on average, in what the camera sees
-    Inputs:  camera - an open PiCamera
+    Inputs:  camera - a started Picamera2
     Returns: "RED", "GREEN", or "BLUE"
     """
-    raw_capture = PiRGBArray(camera)
-    camera.capture(raw_capture, format="bgr")
-    blue, green, red = raw_capture.array.mean(axis=(0, 1))
+    pixels = camera.capture_array()          # rows x columns x 3; "RGB888" stores each pixel as blue, green, red
+    blue, green, red = pixels.mean(axis=(0, 1))
     print("Average red: %.1f  green: %.1f  blue: %.1f" % (red, green, blue))
     if red > green and red > blue:
         return "RED"
@@ -34,10 +32,12 @@ def dominant_color(camera):
 
 
 if '__main__' == __name__:
-    camera = PiCamera(resolution=PHOTO_SIZE)
+    camera = Picamera2()
     try:
+        camera.configure(camera.create_still_configuration(main={"size": PHOTO_SIZE, "format": "RGB888"}))
+        camera.start()
         time.sleep(WARM_UP_SECONDS)
-        camera.capture(PHOTO_FILE)
+        camera.capture_file(PHOTO_FILE)
         show(PHOTO_FILE)
         color = dominant_color(camera)
         print("Dominant color:", color)

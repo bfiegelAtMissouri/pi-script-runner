@@ -40,7 +40,7 @@
       "script": "rvr/rvr_square_photos.py",
       "group": "RVR",
       "shows": "Driving a square and showing a photo taken at each corner",
-      "needs": "Sphero RVR, Pi camera"
+      "needs": "64-bit robot; Sphero RVR, Pi camera"
     },
     {
       "script": "rvr/color_detection.py",
@@ -85,16 +85,10 @@
       "needs": "SparkFun Qwiic OLED (128 x 32)"
     },
     {
-      "script": "sensors/camera_photo.py",
-      "group": "Sensors and camera",
-      "shows": "Taking a photo and showing it",
-      "needs": "Pi camera"
-    },
-    {
       "script": "sensors/camera_dominant_color.py",
       "group": "Sensors and camera",
       "shows": "Showing a photo and saying whether red, green, or blue is strongest in it",
-      "needs": "Pi camera, numpy"
+      "needs": "64-bit robot, Pi camera"
     },
     {
       "script": "sensors/camera2_photo.py",
@@ -124,7 +118,7 @@
       "script": "showcase/explorer.py",
       "group": "Showcase",
       "shows": "A mission using everything at once: explores while avoiding obstacles, photographs each obstacle, watches the floor for a target color, turns on its headlights in the dark, shows its state on the OLED and with its lights, and gives a spoken summary",
-      "needs": "Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED"
+      "needs": "64-bit robot; Sphero RVR+, Pi camera, Qwiic VL53L1X, Qwiic OLED"
     },
     {
       "script": "remote/remote_basics.py",

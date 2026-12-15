@@ -18,7 +18,7 @@ off, and the camera and sensors are released.
 
 Needs:
 - Sphero RVR+ with its Raspberry Pi (Sphero RVR SDK)
-- Raspberry Pi camera (picamera)
+- Raspberry Pi camera (Picamera2, so a 64-bit robot)
 - SparkFun Qwiic VL53L1X distance sensor, facing forward
 - SparkFun Qwiic OLED display (128 x 32)
 """
@@ -28,7 +28,7 @@ import time
 sys.path.append('/home/pi/sphero-sdk-raspberrypi-python')
 
 import qwiic_oled_display                       # noqa: E402
-from picamera import PiCamera                   # noqa: E402
+from picamera2 import Picamera2                 # noqa: E402
 from qwiic_vl53l1x import QwiicVL53L1X          # noqa: E402
 from sphero_sdk import Colors                   # noqa: E402
 from sphero_sdk import DriveFlagsBitmask        # noqa: E402
@@ -53,6 +53,8 @@ TARGET_MINIMUM = 60             # and at least this bright (0 to 255), so dark f
 TARGET_READINGS_NEEDED = 2      # readings in a row that must match, to ignore a single odd reading
 DARK_LEVEL = 50                 # ambient light below this turns the headlights on; adjust for your room
 SENSOR_OK = (None, 0)           # distance sensor_init() result on success (None in older library versions)
+SENSOR_INIT_TRIES = 5           # sensor_init() can give up before the sensor is ready; see init_distance_sensor()
+SENSOR_INIT_PAUSE_SECONDS = 0.2
 
 # ---- Hardware settings -----------------------------------------------------
 OLED_ADDRESS = 0x3C
@@ -119,6 +121,22 @@ def light_handler(sensor_data):
     is_dark = sensor_data['AmbientLight']['Light'] < DARK_LEVEL
 
 
+def init_distance_sensor(sensor):
+    """
+    Purpose: load the distance sensor's settings, trying again if it is slow to answer
+    Inputs:  sensor - a QwiicVL53L1X
+    Returns: True if the sensor answered, False if not
+    """
+    # sensor_init() waits for the sensor's first measurement, but only for about 50 quick checks, which can end
+    # before the measurement does (about 100 ms); then it returns an error. The measurement carries on, so
+    # another try after a short pause works.
+    for _ in range(SENSOR_INIT_TRIES):
+        if sensor.sensor_init() in SENSOR_OK:
+            return True
+        time.sleep(SENSOR_INIT_PAUSE_SECONDS)
+    return False
+
+
 def distance_mm():
     """
     Purpose: read one distance from the distance sensor
@@ -168,7 +186,7 @@ def take_photo(mission, label):
     """
     filename = "%02d_%s.jpg" % (len(mission.photos) + 1, label)
     time.sleep(SETTLE_SECONDS)
-    camera.capture(filename)
+    camera.capture_file(filename)
     mission.photos.append(filename)
     show(filename)
     return filename
@@ -258,7 +276,7 @@ def start_hardware():
     """Starts the camera, display, distance sensor, and RVR sensors. Exits with a message if one is missing."""
     global camera, oled, tof
     tof = QwiicVL53L1X()
-    if tof.sensor_init() not in SENSOR_OK:
+    if not init_distance_sensor(tof):
         print("The distance sensor did not respond. Check its Qwiic cable.")
         raise SystemExit(1)
     tof.start_ranging()
@@ -271,7 +289,9 @@ def start_hardware():
     show_status("Explorer", "Starting...")
 
     rvr.wake()
-    camera = PiCamera(resolution=PHOTO_SIZE)
+    camera = Picamera2()
+    camera.configure(camera.create_still_configuration(main={"size": PHOTO_SIZE}))
+    camera.start()
     time.sleep(CAMERA_WARM_UP_SECONDS)
     rvr.reset_yaw()                                      # the direction the robot faces now is heading 0
 
