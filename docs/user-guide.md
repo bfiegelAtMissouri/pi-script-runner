@@ -136,6 +136,13 @@ both are copied to the Pi for each run. The app itself knows nothing about it, s
 without affecting anyone else. It uses Picamera2, OpenCV, and the Adafruit LTR390 library, so it runs only on the
 64-bit robots.
 
+`robot_api.__version__` is the date and time of the copy (for example `"2026.12.15.1000"`); whoever changes the file
+changes it too. To see which copy a script is using and where it came from, run this on the robot:
+
+```bash
+python3 -c "import robot_api; print(robot_api.__version__, robot_api.__file__)"
+```
+
 | Commands | What they do |
 | :--- | :--- |
 | `Robot(use_oled, use_distance_sensor, use_camera, use_light_sensor, simulation)` | Starts the RVR and the parts that are on (all but the light sensor by default). Leave off the parts a script does not use |

@@ -107,6 +107,8 @@ the repository's GitHub settings.
   `input()`).
 - The runner stays generic: course-specific code (such as the class `robot_api.py`) is sent by students with their
   scripts, not bundled into the app or runner_io.
+- Every change to `robot_api.py` updates its `__version__` to the date and time of the change (`"YYYY.MM.DD.HHMM"`,
+  Central time); the 64-bit robot setup prints it in its final check.
 - Robot hostnames are whatever the lead instructor sets; the app should not warn about them.
 - Prefer the latest libraries. NuGetAudit is on; CI fails on deprecated or vulnerable packages.
 - Code style: name identifiers for their purpose (not appearance); constant first in comparisons

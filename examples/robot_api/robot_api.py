@@ -3,6 +3,12 @@
 Students import Robot from this file rather than calling the Sphero SDK or
 VL53L1X library directly. Keep this file instructor-managed.
 """
+
+# The date and time of this copy (year.month.day.hourminute). Change it with every edit, so
+#   python3 -c "import robot_api; print(robot_api.__version__, robot_api.__file__)"
+# shows which copy a script is using.
+__version__ = "2026.12.15.1002"
+
 import sys
 import time
 import cv2
