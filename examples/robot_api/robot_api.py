@@ -7,7 +7,7 @@ VL53L1X library directly. Keep this file instructor-managed.
 # The date and time of this copy (year.month.day.hourminute). Change it with every edit, so
 #   python3 -c "import robot_api; print(robot_api.__version__, robot_api.__file__)"
 # shows which copy a script is using.
-__version__ = "2026.12.15.1032"
+__version__ = "2026.12.15.1140"
 
 import sys
 import time
@@ -607,12 +607,8 @@ class Robot:
         with self._camera_lock:
             image = self.camera.capture_array()
 
-        # Convert Picamera2 RGB image to OpenCV BGR
-        image = cv2.cvtColor(
-            image,
-            cv2.COLOR_RGB2BGR
-         )
-
+        # No color conversion: despite its name, Picamera2's "RGB888" format stores each pixel as blue, green, red,
+        # which is the order OpenCV expects. (Converting it again swapped red and blue: yellow showed as blue.)
         return image
 
     def _camera_jpeg(self):
