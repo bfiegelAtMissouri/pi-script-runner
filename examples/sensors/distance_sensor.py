@@ -13,6 +13,8 @@ from runner_io import plot, say
 READ_EVERY_SECONDS = 0.5
 CLOSE_MM = 200                 # closer than this (millimeters) counts as close
 SENSOR_OK = (None, 0)          # sensor_init() returns 0 on success (None in older versions of the library)
+SENSOR_INIT_TRIES = 5          # sensor_init() can give up before the sensor is ready; see init_distance_sensor()
+SENSOR_INIT_PAUSE_SECONDS = 0.2
 
 tof = QwiicVL53L1X()
 
@@ -33,8 +35,24 @@ def distance_mm():
     return distance if 0 == status else None
 
 
+def init_distance_sensor(sensor):
+    """
+    Purpose: load the distance sensor's settings, trying again if it is slow to answer
+    Inputs:  sensor - a QwiicVL53L1X
+    Returns: True if the sensor answered, False if not
+    """
+    # sensor_init() waits for the sensor's first measurement, but only for about 50 quick checks, which can end
+    # before the measurement does (about 100 ms); then it returns an error. The measurement carries on, so
+    # another try after a short pause works.
+    for _ in range(SENSOR_INIT_TRIES):
+        if sensor.sensor_init() in SENSOR_OK:
+            return True
+        time.sleep(SENSOR_INIT_PAUSE_SECONDS)
+    return False
+
+
 if '__main__' == __name__:
-    if tof.sensor_init() not in SENSOR_OK:
+    if not init_distance_sensor(tof):
         print("The distance sensor did not respond. Check its Qwiic cable.")
         raise SystemExit(1)
     try:

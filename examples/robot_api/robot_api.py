@@ -7,7 +7,7 @@ VL53L1X library directly. Keep this file instructor-managed.
 # The date and time of this copy (year.month.day.hourminute). Change it with every edit, so
 #   python3 -c "import robot_api; print(robot_api.__version__, robot_api.__file__)"
 # shows which copy a script is using.
-__version__ = "2026.12.15.1002"
+__version__ = "2026.12.15.1032"
 
 import sys
 import time
@@ -107,10 +107,16 @@ class Robot:
 
         self.distance_sensor = QwiicVL53L1X()
 
-        # sensor_init() returns None (older library versions) or 0 when the sensor answered.
-        if self.distance_sensor.sensor_init() not in (None, 0):
-            self.distance_sensor = None
-            raise RuntimeError("The distance sensor did not respond. Check its Qwiic cable.")
+        # sensor_init() returns None (older library versions) or 0 when the sensor answered. It waits for the
+        # sensor's first measurement, but only for about 50 quick checks, which can end before the measurement
+        # does (about 100 ms); then it returns an error. The measurement carries on, so another try after a short
+        # pause works.
+        for _ in range(5):
+            if self.distance_sensor.sensor_init() in (None, 0):
+                return
+            time.sleep(0.2)
+        self.distance_sensor = None
+        raise RuntimeError("The distance sensor did not respond. Check its Qwiic cable.")
         
     def _initialize_light_sensor(self):
         """Initialize the external Adafruit LTR390 over I2C."""

@@ -39,6 +39,8 @@ BACK_SECONDS = 1.5              # how long "go back" drives backward
 LOOP_SECONDS = 0.1              # how often the loop checks for phrases and obstacles
 TURN_DEGREES = 90
 TURN_SECONDS = 1.2              # time allowed for a turn in place
+SENSOR_INIT_TRIES = 5           # sensor_init() can give up before the sensor is ready; see _init_distance_sensor()
+SENSOR_INIT_PAUSE_SECONDS = 0.2
 
 FORWARD = "forward"
 BACKWARD = "backward"
@@ -55,13 +57,24 @@ class RealRobot:
         self.flags = {FORWARD: DriveFlagsBitmask.none.value, BACKWARD: DriveFlagsBitmask.drive_reverse.value,
                       STOPPED: DriveFlagsBitmask.none.value}
         self.tof = QwiicVL53L1X()
-        if self.tof.sensor_init() not in (None, 0):
+        if not self._init_distance_sensor():
             raise SystemExit("The distance sensor did not respond. Check its Qwiic cable.")
         self.tof.start_ranging()
         self.rvr = SpheroRvrObserver()
         self.rvr.wake()
         time.sleep(2)
         self.rvr.reset_yaw()
+
+    def _init_distance_sensor(self):
+        """True if the distance sensor answered (sensor_init() returns 0, or None in older library versions)."""
+        # sensor_init() waits for the sensor's first measurement, but only for about 50 quick checks, which can end
+        # before the measurement does (about 100 ms); then it returns an error. The measurement carries on, so
+        # another try after a short pause works.
+        for _ in range(SENSOR_INIT_TRIES):
+            if self.tof.sensor_init() in (None, 0):
+                return True
+            time.sleep(SENSOR_INIT_PAUSE_SECONDS)
+        return False
 
     def drive(self, motion, speed, heading):
         self.rvr.drive_with_heading(0 if STOPPED == motion else speed, int(heading) % 360, self.flags[motion])

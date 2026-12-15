@@ -86,6 +86,8 @@ TURN_SECONDS = 3.0              # longest to wait for a turn
 SETTLE_SECONDS = 0.15           # lets the robot stop rocking before it measures
 SENSOR_INTERVAL_MS = 100        # how often the RVR reports its position and heading
 SENSOR_OK = (None, 0)           # distance sensor_init() result on success (None in older library versions)
+SENSOR_INIT_TRIES = 5           # sensor_init() can give up before the sensor is ready; see init_distance_sensor()
+SENSOR_INIT_PAUSE_SECONDS = 0.2
 BEAM_DEGREES = 27               # the sensor sees a cone this wide (the VL53L1X's full field of view)
 SECONDS_PER_DIRECTION = 0.7     # used only for the time estimate printed at the start
 
@@ -106,6 +108,22 @@ LINES = "--lines" in sys.argv   # lines of sight instead of cones (see the top o
 
 POINTS_FILE = "/tmp/room_map_points.csv"
 MAP_FILE = "/tmp/room_map.svg"
+
+
+def init_distance_sensor(sensor):
+    """
+    Purpose: load the distance sensor's settings, trying again if it is slow to answer
+    Inputs:  sensor - a QwiicVL53L1X
+    Returns: True if the sensor answered, False if not
+    """
+    # sensor_init() waits for the sensor's first measurement, but only for about 50 quick checks, which can end
+    # before the measurement does (about 100 ms); then it returns an error. The measurement carries on, so
+    # another try after a short pause works.
+    for _ in range(SENSOR_INIT_TRIES):
+        if sensor.sensor_init() in SENSOR_OK:
+            return True
+        time.sleep(SENSOR_INIT_PAUSE_SECONDS)
+    return False
 
 
 class Stalled(Exception):
@@ -143,7 +161,7 @@ class RealRobot:
 
     def _start(self, QwiicVL53L1X, RvrStreamingServices, SpheroRvrObserver):
         self.sensor = QwiicVL53L1X()
-        if self.sensor.sensor_init() not in SENSOR_OK:
+        if not init_distance_sensor(self.sensor):
             raise RuntimeError("The distance sensor did not respond. Check its Qwiic cable.")
 
         self.rvr = SpheroRvrObserver()
