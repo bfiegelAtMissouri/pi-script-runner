@@ -26,7 +26,7 @@ app/                      The app (C#, .NET 10, Avalonia 12): ScriptRunner.sln, 
   src/ScriptRunner.App/       Shared UI (Avalonia, MVVM Toolkit): MainView, MainViewModel.*.cs partials, services
   src/ScriptRunner.Desktop/   Windows/Mac/Linux host: speech, audio, keychain, microphone, Feather serial port
   src/ScriptRunner.Android/   Android host
-  src/VoskNative.targets      Picks Vosk's native library by RuntimeIdentifier (CI builds Windows/Mac apps on Linux)
+  src/VoskNative.targets      Picks Vosk's native library by RuntimeIdentifier, in a target (publish profiles set it late)
   tests/ScriptRunner.Tests/   xUnit v3 tests, including headless Avalonia UI tests
   tests/speech/               Makes spoken test phrases (espeak-ng, sox) for the speech recognition test
 runner/runner_io.py       The module scripts import; the app uploads it with every run. Also packaged (pyproject.toml)

@@ -134,6 +134,21 @@ jobs:
         run: dotnet publish app/src/ScriptRunner.Desktop -p:PublishProfile=Mac-AppleSilicon-arm64 -p:RcodesignCommand="$RCODESIGN"
       - name: Build the Mac app (Intel)
         run: dotnet publish app/src/ScriptRunner.Desktop -p:PublishProfile=Mac-Intel-x64 -p:RcodesignCommand="$RCODESIGN"
+      - name: Check that each app holds its own system's speech recognizer library
+        # A single-file app lists the files packed inside it by name. Built here on Linux, the apps once held
+        # Linux's libvosk.so instead of their own, and listening failed with "Dll was not found".
+        run: |
+          check() {
+            if ! grep -a -q "$2" "$1" || grep -a -q "$3" "$1"; then
+              echo "::error::$1 must hold $2 and not $3"; exit 1
+            fi
+          }
+          check app/publish/win-x64/ScriptRunner.exe libvosk.dll libvosk.so
+          for arch in osx-arm64 osx-x64; do
+            rm -rf "$RUNNER_TEMP/$arch" && mkdir -p "$RUNNER_TEMP/$arch"
+            unzip -q "app/publish/$arch/ScriptRunner-mac.zip" -d "$RUNNER_TEMP/$arch"
+            check "$RUNNER_TEMP/$arch/Script Runner.app/Contents/MacOS/ScriptRunner" libvosk.dylib libvosk.so
+          done
       - name: Build the runner_io package (version = the build's date and time, as the app's)
         run: |
           mkdir -p "$RUNNER_TEMP/runner_io"
