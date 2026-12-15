@@ -32,6 +32,8 @@ app/                      The app (C#, .NET 10, Avalonia 12): ScriptRunner.sln, 
 runner/runner_io.py       The module scripts import; the app uploads it with every run. Also packaged (pyproject.toml)
 examples/                 Example scripts, listed in examples/examples.json (a test checks every script is listed)
 tests/test_runner_io.py   Python tests for runner_io (unittest)
+tests/robot/               Instructor tests run on a real robot from the app (system_tests.py: robot_api driving,
+                          PASS/FAIL report); not examples, not run by unittest
 docs/                     User and instructor documentation
 ```
 
