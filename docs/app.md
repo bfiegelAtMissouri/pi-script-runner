@@ -179,7 +179,11 @@ laptop.
 When a script calls `listen.start()` ([runner-io.md](runner-io.md#listening)), the app turns on the computer's
 default microphone and recognizes speech on the computer with Vosk, an offline recognizer: no audio leaves the
 computer. While the script listens, a listening panel (with a red border) opens above the output. It shows the
-phrases listened for, whether the microphone is on, and the latest phrases sent to the script. Each phrase heard
+phrases listened for, whether the microphone is on (or paused while the app speaks), a level bar that moves with
+the sound the microphone picks up, what the recognizer last heard (even when it was not one of the phrases), and
+the latest phrases sent to the script. When the level bar moves but the recognizer hears only "something that is
+not one of the phrases", the microphone works and the words need to be clearer or closer to the script's
+phrases. Each phrase heard
 also appears in the output (🎤 go forward) as it is sent to the script. Listening stops when the script calls
 `listen.stop()`, when the run ends, and on **Stop** or **Disconnect**; the panel closes then.
 
@@ -195,7 +199,7 @@ recognizer only ever hears those; with `listen.start()` and no phrases, any text
 - **Microphone permission:** macOS asks the first time whether Script Runner may use the microphone. On Windows,
   **Settings > Privacy & security > Microphone** must allow desktop apps to use it. When the system keeps the app
   from the microphone, or the microphone is muted, the app gets only silence (not an error). After 3 seconds of
-  nothing but silence the panel and the output say so, name the microphone, and give the steps for this system:
+  nothing but silence (or no sound at all) the panel and the output say so, name the microphone, and give the steps for this system:
   the privacy setting, the input device and its volume, the mute key, then reopening Script Runner (the app reads
   the list of microphones when it starts). The panel returns to normal when sound arrives.
 - **The app's own sound:** listening pauses while the app speaks a `say()` or plays a `play()` sound, and for 0.4

@@ -17,17 +17,29 @@ public interface ISpeechListener
     /// script wrote it (any words when <paramref name="phrases"/> is null); messages for the user go to
     /// <paramref name="notice"/>. Both are called on a background thread. Audio is ignored while
     /// <paramref name="isQuiet"/> is false (the app is speaking or playing a sound), so the app does not hear itself.
-    /// <paramref name="silence"/> is called with true and the microphone's name when the microphone has sent only
-    /// silence for <see cref="SilenceWatch.Patience"/> (blocked by privacy settings, muted, or the wrong device),
-    /// and with false when sound arrives again.
+    /// <paramref name="status"/> is called a few times a second with what the listener is doing (see
+    /// <see cref="ListeningStatus"/>), so the user can see where listening fails.
     /// Throws <see cref="ListeningException"/> with a message for the user when listening cannot start.
     /// </summary>
     Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
-                    Action<bool, string>? silence = null, CancellationToken cancellationToken = default);
+                    Action<ListeningStatus>? status = null, CancellationToken cancellationToken = default);
 
     /// <summary>Stops listening (the microphone is released). Does nothing when not listening.</summary>
     void Stop();
 }
+
+/// <summary>
+/// What the listener is doing, reported a few times a second.
+/// </summary>
+/// <param name="Microphone">The microphone's name ("" if unknown).</param>
+/// <param name="ReceivesAudio">False when no audio at all has arrived from the microphone for
+/// <see cref="SilenceWatch.Patience"/>.</param>
+/// <param name="Silent">True when the microphone has sent only digital silence for <see cref="SilenceWatch.Patience"/>.</param>
+/// <param name="Paused">True when audio is being skipped because the app is speaking or playing a sound.</param>
+/// <param name="Level">The loudest sound since the last report, from 0 to 1.</param>
+/// <param name="Heard">What the recognizer heard since the last report ("[unk]" for words that are not one of the
+/// phrases), or null when it finished nothing.</param>
+public sealed record ListeningStatus(string Microphone, bool ReceivesAudio, bool Silent, bool Paused, double Level, string? Heard);
 
 /// <summary>The computer's microphone: 16-bit mono samples, delivered on a background thread.</summary>
 public interface IMicrophone
@@ -197,7 +209,7 @@ public sealed class VoskListener : ISpeechListener
     }
 
     public async Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
-                                 Action<bool, string>? silence = null, CancellationToken cancellationToken = default)
+                                 Action<ListeningStatus>? status = null, CancellationToken cancellationToken = default)
     {
         Stop();
         Vosk.Model loaded = await LoadModelAsync(notice, cancellationToken);
@@ -224,8 +236,8 @@ public sealed class VoskListener : ISpeechListener
             throw new ListeningException("The speech recognizer could not start: " + error.Message, error);
         }
         string microphoneName = microphone.Name;
-        var thread = new Thread(() => Recognize(queue, recognizer, plan, heard, rate,
-                                                silent => silence?.Invoke(silent, microphoneName)))
+        var thread = new Thread(() => Recognize(queue, recognizer, plan, heard, rate, microphoneName,
+                                                status ?? (_ => { })))
         {
             IsBackground = true, Name = "Speech recognition",
         };
@@ -255,50 +267,98 @@ public sealed class VoskListener : ISpeechListener
         stopping?.Join(TimeSpan.FromSeconds(5));
     }
 
+    /// <summary>How often <see cref="ListeningStatus"/> is reported.</summary>
+    private static readonly TimeSpan StatusEvery = TimeSpan.FromMilliseconds(250);
+
     /// <summary>
     /// Feeds audio to the recognizer until stopped, skipping audio that arrived while the app made sound and for
-    /// <see cref="QuietTail"/> after (measured in audio, so a busy computer does not change it).
+    /// <see cref="QuietTail"/> after (measured in audio, so a busy computer does not change it), and reports what
+    /// it is doing.
     /// </summary>
     private static void Recognize(BlockingCollection<Chunk> queue, Vosk.VoskRecognizer recognizer, PhrasePlan plan,
-                                  Action<string> heard, int rate, Action<bool> silence)
+                                  Action<string> heard, int rate, string microphone, Action<ListeningStatus> status)
     {
         using (recognizer)
         {
             var watch = new SilenceWatch(rate);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            TimeSpan lastAudio = TimeSpan.Zero;
+            TimeSpan lastReport = TimeSpan.Zero;
+            bool receivesAudio = true;
+            bool paused = false;
+            int loudest = 0;
+            string? newlyHeard = null;
             long skip = 0;                              // samples still to skip after the app's sound
             long tail = (long)(QuietTail.TotalSeconds * rate);
             bool interrupted = false;
-            foreach ((short[] samples, bool quiet) in queue.GetConsumingEnumerable())
+            while (!queue.IsCompleted)
             {
-                if (watch.Add(samples))
+                bool changed = false;
+                if (queue.TryTake(out Chunk chunk, StatusEvery))
                 {
-                    silence(watch.IsSilent);
-                }
-                if (!quiet)
-                {
-                    skip = tail;
-                    interrupted = true;
-                    continue;
-                }
-                if (0 < skip)
-                {
-                    skip -= samples.Length;
-                    continue;
-                }
-                if (interrupted)
-                {
-                    recognizer.Reset();                 // forget a phrase cut off by the app's own sound
-                    interrupted = false;
-                }
-                if (recognizer.AcceptWaveform(samples, samples.Length))
-                {
-                    foreach (string phrase in plan.Match(TextOf(recognizer.Result())))
+                    lastAudio = clock.Elapsed;
+                    changed = watch.Add(chunk.Samples);
+                    foreach (short sample in chunk.Samples)
                     {
-                        heard(phrase);
+                        loudest = Math.Max(loudest, Math.Abs((int)sample));
                     }
+                    string? result = Hear(chunk, recognizer, ref skip, tail, ref interrupted, out bool skipped);
+                    changed |= skipped != paused;
+                    paused = skipped;
+                    if (!string.IsNullOrEmpty(result))
+                    {
+                        newlyHeard = result;
+                        foreach (string phrase in plan.Match(result))
+                        {
+                            heard(phrase);
+                        }
+                    }
+                }
+                TimeSpan now = clock.Elapsed;
+                bool receivingNow = now - lastAudio < SilenceWatch.Patience;
+                if (receivingNow != receivesAudio)
+                {
+                    receivesAudio = receivingNow;
+                    changed = true;
+                }
+                if (changed || null != newlyHeard || StatusEvery <= now - lastReport)
+                {
+                    status(new ListeningStatus(microphone, receivesAudio, watch.IsSilent, paused,
+                                               Math.Min(1.0, loudest / 32767.0), newlyHeard));
+                    lastReport = now;
+                    loudest = 0;
+                    newlyHeard = null;
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Gives one chunk of audio to the recognizer, unless the app was making sound then or just before
+    /// (<paramref name="skipped"/>). Returns the text of an utterance the recognizer finished, or null.
+    /// </summary>
+    private static string? Hear(Chunk chunk, Vosk.VoskRecognizer recognizer, ref long skip, long tail,
+                                ref bool interrupted, out bool skipped)
+    {
+        skipped = true;
+        if (!chunk.Quiet)
+        {
+            skip = tail;
+            interrupted = true;
+            return null;
+        }
+        if (0 < skip)
+        {
+            skip -= chunk.Samples.Length;
+            return null;
+        }
+        skipped = false;
+        if (interrupted)
+        {
+            recognizer.Reset();                         // forget a phrase cut off by the app's own sound
+            interrupted = false;
+        }
+        return recognizer.AcceptWaveform(chunk.Samples, chunk.Samples.Length) ? TextOf(recognizer.Result()) : null;
     }
 
     /// <summary>The "text" of a Vosk result.</summary>

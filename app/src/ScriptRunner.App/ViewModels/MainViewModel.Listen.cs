@@ -42,9 +42,20 @@ public sealed partial class MainViewModel
     [ObservableProperty]
     public partial string MicrophoneText { get; set; } = "";
 
-    /// <summary>What to do about a microphone that sends only silence, or "".</summary>
+    /// <summary>What to do about a microphone that sends only silence or nothing, or "".</summary>
     [ObservableProperty]
     public partial string MicrophoneAdvice { get; set; } = "";
+
+    /// <summary>How loud the microphone is now, from 0 to 1.</summary>
+    [ObservableProperty]
+    public partial double MicrophoneLevel { get; set; }
+
+    /// <summary>What the speech recognizer last heard, whether or not it was one of the phrases.</summary>
+    [ObservableProperty]
+    public partial string RecognizerText { get; set; } = "";
+
+    /// <summary>The microphone warning now shown (so the output gets each warning once), or null.</summary>
+    private string? shownWarning;
 
     /// <summary>The script's phrases, as buttons that send a phrase as if heard; empty when any words are heard.</summary>
     public ObservableCollection<string> ListenPhrases { get; } = new();
@@ -90,8 +101,11 @@ public sealed partial class MainViewModel
             return;
         }
         IsListening = true;
-        MicrophoneText = MicrophoneOnText;
+        MicrophoneText = "Starting the microphone and the speech recognizer...";
         MicrophoneAdvice = "";
+        MicrophoneLevel = 0;
+        RecognizerText = "Heard: nothing yet";
+        shownWarning = null;
         _ = Task.Run(async () =>
         {
             try
@@ -100,10 +114,20 @@ public sealed partial class MainViewModel
                     heard: phrase => ui.Post(() => Deliver(target, current, phrase, typed: false)),
                     notice: text => ui.Post(() => { Append("[Listening: " + text + "]\n"); ShowOutput(); }),
                     isQuiet: AppIsQuiet,
-                    silence: (silent, microphone) => ui.Post(() => ShowSilence(current, silent, microphone)));
+                    status: status => ui.Post(() => ShowStatus(current, status)));
                 if (current != Volatile.Read(ref listening))
                 {
                     listener.Stop();                    // stopped while it was starting
+                }
+                else
+                {
+                    ui.Post(() =>
+                    {
+                        if (current == Volatile.Read(ref listening) && null == shownWarning)
+                        {
+                            MicrophoneText = MicrophoneOnText;
+                        }
+                    });
                 }
             }
             catch (ListeningException error)
@@ -124,25 +148,47 @@ public sealed partial class MainViewModel
 
     private const string MicrophoneOnText = "🎤 The microphone is on. Speech is recognized on this computer.";
 
-    /// <summary>The microphone sent only silence for a while (silent), or sound again.</summary>
-    private void ShowSilence(int current, bool silent, string microphone)
+    /// <summary>Shows what the listener is doing: the level, what it heard, and a warning with the fix.</summary>
+    private void ShowStatus(int current, ListeningStatus status)
     {
         if (current != Volatile.Read(ref listening))
         {
             return;
         }
-        if (!silent)
+        MicrophoneLevel = status.Level;
+        if (status.Heard is { } text)
         {
-            MicrophoneText = MicrophoneOnText;
+            RecognizerText = HeardDescription(text);
+        }
+        string? warning = !status.ReceivesAudio ? "⚠ No sound at all arrives from the microphone."
+                        : status.Silent ? "⚠ The microphone sends only silence."
+                        : null;
+        MicrophoneText = warning ?? (status.Paused ? "🔇 Not listening while the app speaks or plays a sound." : MicrophoneOnText);
+        if (warning == shownWarning)
+        {
+            return;
+        }
+        shownWarning = warning;
+        if (warning is null)
+        {
             MicrophoneAdvice = "";
             Append("[Listening: the microphone hears sound now]\n");
             return;
         }
-        string advice = SilenceAdvice(microphone);
-        MicrophoneText = "⚠ The microphone sends only silence.";
-        MicrophoneAdvice = advice;
-        Append("[Listening: " + advice + "]\n");
+        MicrophoneAdvice = SilenceAdvice(status.Microphone, nothingArrives: !status.ReceivesAudio);
+        Append("[Listening: " + MicrophoneAdvice + "]\n");
         ShowOutput();
+    }
+
+    /// <summary>What the recognizer heard, for the panel; "[unk]" stands for words that are not one of the phrases.</summary>
+    public static string HeardDescription(string recognized)
+    {
+        string[] words = recognized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.All(word => "[unk]" == word))
+        {
+            return "Heard: something that is not one of the phrases";
+        }
+        return "Heard: \"" + string.Join(" ", words.Select(word => "[unk]" == word ? "..." : word)) + "\"";
     }
 
     /// <summary>
@@ -150,7 +196,7 @@ public sealed partial class MainViewModel
     /// app from it (the app then gets silence, not an error), or the microphone is muted or not the one in use.
     /// PortAudio reads the list of microphones once, so a change of microphone needs the app reopened.
     /// </summary>
-    public static string SilenceAdvice(string microphone)
+    public static string SilenceAdvice(string microphone, bool nothingArrives = false)
     {
         string which = 0 == microphone.Trim().Length ? "The microphone" : $"The microphone \"{microphone.Trim()}\"";
         string fix;
@@ -172,7 +218,7 @@ public sealed partial class MainViewModel
             fix = "In the system's sound settings, choose the microphone you speak into, unmute it, and turn its input " +
                   "volume up. Then close and reopen Script Runner and run the script again.";
         }
-        return which + " sends only silence, so nothing can be heard. " + fix +
+        return which + (nothingArrives ? " sends no sound at all" : " sends only silence") + ", so nothing can be heard. " + fix +
                " Until then, click a phrase or type one below.";
     }
 

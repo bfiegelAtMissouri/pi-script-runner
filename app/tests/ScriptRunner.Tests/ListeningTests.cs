@@ -107,11 +107,11 @@ public sealed class ListeningTests
         var listener = new VoskListener(microphone, new SpeechModelStore(settings));
         var heard = new List<string>();
         var notices = new List<string>();
-        bool sawSilence = false;
+        var statuses = new List<ListeningStatus>();
         await listener.StartAsync(new[] { "Stop", "Turn left", "take a picture!", "go forward", "drive the rvr" },
             heard: phrase => { lock (heard) { heard.Add(phrase); } },
             notice: text => { lock (notices) { notices.Add(text); } },
-            isQuiet: () => 1 != microphone.Playing, silence: (silent, _) => sawSilence |= silent,
+            isQuiet: () => 1 != microphone.Playing, status: report => { lock (statuses) { statuses.Add(report); } },
             cancellationToken: TestContext.Current.CancellationToken);
         await microphone.Finished.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         await Task.Delay(500, TestContext.Current.CancellationToken);
@@ -123,7 +123,16 @@ public sealed class ListeningTests
         }
         Assert.Contains(notices, notice => notice.Contains("\"rvr\"", StringComparison.Ordinal));
         Assert.False(microphone.IsOn);
-        Assert.False(sawSilence);                                   // recorded speech is never digital silence
+        lock (statuses)
+        {
+            Assert.DoesNotContain(statuses, report => report.Silent || !report.ReceivesAudio);   // speech is never silence
+            Assert.Contains(statuses, report => 0.05 < report.Level);
+            Assert.Contains(statuses, report => report.Paused);                                // while "speaking"
+            // What the recognizer heard is reported as it heard it, phrase or not ("[unk]": not one of the phrases).
+            Assert.Contains(statuses, report => true == report.Heard?.Contains("go forward", StringComparison.Ordinal));
+            Assert.Contains(statuses, report => true == report.Heard?.Contains("[unk]", StringComparison.Ordinal));
+            Assert.All(statuses, report => Assert.Equal("Recorded speech", report.Microphone));
+        }
         Directory.Delete(settings, true);
     }
 
@@ -162,6 +171,12 @@ public sealed class ListeningTests
                         : OperatingSystem.IsMacOS() ? "Privacy & Security > Microphone, turn on Script Runner"
                         : "sound settings", advice, StringComparison.Ordinal);
         Assert.StartsWith("The microphone sends", MainViewModel.SilenceAdvice(" "), StringComparison.Ordinal);
+        Assert.Contains("sends no sound at all", MainViewModel.SilenceAdvice("USB", nothingArrives: true), StringComparison.Ordinal);
+
+        Assert.Equal("Heard: something that is not one of the phrases", MainViewModel.HeardDescription("[unk]"));
+        Assert.Equal("Heard: something that is not one of the phrases", MainViewModel.HeardDescription("[unk] [unk]"));
+        Assert.Equal("Heard: \"go forward\"", MainViewModel.HeardDescription("go forward"));
+        Assert.Equal("Heard: \"... stop\"", MainViewModel.HeardDescription("[unk] stop"));
     }
 
     [Fact]
@@ -225,7 +240,7 @@ public sealed class ListeningTests
         public bool Stopped { get; private set; }
 
         public Task StartAsync(IReadOnlyList<string>? phrases, Action<string> heard, Action<string> notice, Func<bool> isQuiet,
-                               Action<bool, string>? silence = null, CancellationToken cancellationToken = default)
+                               Action<ListeningStatus>? status = null, CancellationToken cancellationToken = default)
         {
             Phrases = phrases;
             _ = Task.Run(async () =>

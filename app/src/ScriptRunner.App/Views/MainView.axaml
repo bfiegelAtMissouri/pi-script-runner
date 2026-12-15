@@ -297,6 +297,13 @@
         <TextBlock Text="{Binding MicrophoneAdvice}" TextWrapping="Wrap" Margin="0,2,0,4"
                    IsVisible="{Binding MicrophoneAdvice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                    AutomationProperties.Name="Microphone advice" />
+        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsListening}">
+          <TextBlock Text="Level" Classes="label" Opacity="0.75" VerticalAlignment="Center" />
+          <ProgressBar Value="{Binding MicrophoneLevel}" Minimum="0" Maximum="1" Width="120" MinWidth="120"
+                       VerticalAlignment="Center" AutomationProperties.Name="Microphone level" />
+          <TextBlock Text="{Binding RecognizerText}" Classes="label" Opacity="0.75" VerticalAlignment="Center"
+                     AutomationProperties.Name="Recognizer heard" />
+        </StackPanel>
         <ItemsControl ItemsSource="{Binding ListenPhrases}" AutomationProperties.Name="Phrases to send as if heard">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>

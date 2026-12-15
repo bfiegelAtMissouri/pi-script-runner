@@ -56,8 +56,10 @@ docs/                     User and instructor documentation
   and recognizes offline with Vosk (small US English model, downloaded once into the settings folder), limited to
   the script's phrases (grammar plus `[unk]`). Audio is skipped while the app speaks or plays a sound (judged when
   audio arrives, plus a 0.4 s tail). On the Pi, phrases arrive as files in `run/.runner_heard` (`RUNNER_IO_HEARD_DIR`).
-  A microphone that sends only digital silence for 3 s (privacy settings, muted, wrong device; no error is
-  raised) is reported in the panel with the fix for that system (`SilenceWatch`, `SilenceAdvice`).
+  The listener reports a `ListeningStatus` 4 times a second; the panel shows a level bar, what the recognizer
+  last heard (phrase or `[unk]`), "paused while the app speaks", and a warning with the fix for that system when
+  the microphone sends only digital silence or nothing for 3 s (privacy settings, muted, wrong device; no error
+  is raised).
   A **listening panel** opens while a script listens: phrase buttons and an entry box send a phrase as if heard
   (testing, or no microphone; Android has no microphone support but has the panel).
 - **Feather** (`FeatherConnection`, `Desktop/Platform/FeatherFinder.cs`): finds the CIRCUITPY drive (boot_out.txt) and
