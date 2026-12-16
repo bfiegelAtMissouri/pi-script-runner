@@ -1,6 +1,6 @@
 # Pi Script Runner build pipeline (GitHub Actions).
 #
-# It runs only when started by hand (Actions > Build > Run workflow), so that it uses Actions minutes and makes a
+# It runs only when started by hand (Actions > Release > Run workflow), so that it uses Actions minutes and makes a
 # release only when one is wanted. Each run:
 #   1. runs runner_io's Python tests and the app's C# tests, unless "Run the test suite" is turned off (the C#
 #      tests include real SSH sessions against an SSH server started on the runner, with a random password
@@ -13,7 +13,7 @@
 #      artifact storage quota never blocks a release.)
 # See docs/app.md, "Building and releasing".
 
-name: Build
+name: Release
 
 on:
   workflow_dispatch:

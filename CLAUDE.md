@@ -88,7 +88,7 @@ vermin --target=3.7- --no-tips --violations runner/ examples/ app/src/ScriptRunn
 
 - SSH tests need a local SSH server and `SCRIPT_RUNNER_TEST_SSH_HOST/PORT/USER/PASSWORD`; the speech test needs
   `SCRIPT_RUNNER_TEST_SPEECH_MODEL` and `SCRIPT_RUNNER_TEST_SPEECH_AUDIO`. Without them those tests are skipped;
-  `.github/workflows/tests.yml` shows how CI sets them up.
+  `.github/workflows/release.yml` shows how CI sets them up.
 - Feather tests use a pretend CircuitPython board (`FeatherTests.FakeBoard`); there is no hardware in CI.
 - UI tests share one headless Avalonia app. Running only a subset of test classes can fail with "owned by a
   different thread" when a non-UI test creates a view model first; the full run passes.
@@ -97,11 +97,11 @@ vermin --target=3.7- --no-tips --violations runner/ examples/ app/src/ScriptRunn
 
 ## Release
 
-CI runs only when started by hand (Actions > Build > Run workflow; pushing does not build). A run does the Python
+CI runs only when started by hand (Actions > Release > Run workflow; pushing does not build). A run does the Python
 tests and app tests (unless "Run the test suite" is off), the Windows, Mac and Android builds, and, on `main`,
 publishes a GitHub release named `app-YYYYMMDD-HHMM` (Central time; a pre-release if that box is checked) with
-the Windows exe, both Mac zips, the Android apk and the runner_io wheel. Versions come from the build date and time. Android signing secrets are in
-the repository's GitHub settings.
+the Windows exe, both Mac zips, the Android apk and the runner_io wheel. Versions come from the build date and
+time. Android signing secrets are in the repository's GitHub settings.
 
 ## Rules from the maintainer
 

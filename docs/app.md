@@ -284,7 +284,7 @@ app/
   tests/ScriptRunner.Tests   Tests (xUnit v3)
 ```
 
-Builds run only when started by hand: on GitHub, **Actions > Build > Run workflow**, on `main`. A run tests
+Builds run only when started by hand: on GitHub, **Actions > Release > Run workflow**, on `main`. A run tests
 everything (unless **Run the test suite before publishing** is turned off), builds the Windows, Mac, and Android
 files and the `runner_io` package, and publishes them as a release named for the build date and time (marked as a
 pre-release when **Mark the release as a pre-release** is checked, so the release students see as Latest stays the
