@@ -1,21 +1,31 @@
 # Pi Script Runner build pipeline (GitHub Actions).
 #
-# Every push, and every press of "Run workflow" on the Actions tab:
-#   1. runs runner_io's Python tests and the app's C# tests (the C# tests include real SSH sessions against an
-#      SSH server started on the runner, with a random password generated for that run only);
-#   2. on main (or "Run workflow"), builds the Windows program, the Mac app (Apple Silicon and Intel), the
-#      Android app, and the runner_io package for students' computers (a wheel, for editor completion and help);
-#   3. on main, publishes them as a GitHub release named for the build date and time: the Windows and Mac job
-#      creates the release, and the Android job adds its file to it. (The files go straight to the release rather
-#      than through workflow artifacts, so the account's artifact storage quota never blocks a release.)
+# It runs only when started by hand (Actions > Build > Run workflow), so that it uses Actions minutes and makes a
+# release only when one is wanted. Each run:
+#   1. runs runner_io's Python tests and the app's C# tests, unless "Run the test suite" is turned off (the C#
+#      tests include real SSH sessions against an SSH server started on the runner, with a random password
+#      generated for that run only);
+#   2. builds the Windows program, the Mac app (Apple Silicon and Intel), the Android app, and the runner_io
+#      package for students' computers (a wheel, for editor completion and help);
+#   3. when run on main, publishes them as a GitHub release named for the build date and time (a pre-release if
+#      that box is checked): the Windows and Mac job creates the release, and the Android job adds its file to
+#      it. (The files go straight to the release rather than through workflow artifacts, so the account's
+#      artifact storage quota never blocks a release.)
 # See docs/app.md, "Building and releasing".
 
 name: Build
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark the release as a pre-release (students' "Latest" release stays the previous one)
+        type: boolean
+        default: false
+      run_tests:
+        description: Run the test suite before publishing
+        type: boolean
+        default: true
 
 permissions:
   contents: write          # to create the release
@@ -29,6 +39,7 @@ env:
 jobs:
   python:
     name: Python tests
+    if: ${{ inputs.run_tests }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -54,6 +65,7 @@ jobs:
 
   app-tests:
     name: App tests
+    if: ${{ inputs.run_tests }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -115,7 +127,8 @@ jobs:
   desktop:
     name: Windows and Mac
     needs: [python, app-tests]
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    # Runs after the tests pass, or when they were turned off (skipped).
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -171,10 +184,13 @@ jobs:
           stamp=$(date +"%Y-%m-%d %H:%M")
           tag="app-$(date +%Y%m%d-%H%M)"
           wheel=$(basename "$RUNNER_TEMP"/out/runner_io-*.whl)
-          notes="Script Runner app built $stamp (Central time) from commit ${GITHUB_SHA::7}. All tests passed. The Android app (ScriptRunner-Android.apk) is added a few minutes after the release appears; if it is missing, see the Android job in this run's log."
+          if [ "${{ inputs.run_tests }}" = "true" ]; then tested="All tests passed."; else tested="The tests were not run for this release."; fi
+          notes="Script Runner app built $stamp (Central time) from commit ${GITHUB_SHA::7}. $tested The Android app (ScriptRunner-Android.apk) is added a few minutes after the release appears; if it is missing, see the Android job in this run's log."
           notes+=$'\n\n'"$wheel is the runner_io module for students' computers, so editors such as VS Code complete say(), show(), plot(), and the rest and show their help. Download it and install it into the Python the editor uses: pip install $wheel (see docs/runner-io.md). The Pi does not need it."
+          flags=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then flags+=(--prerelease); fi
           gh release create "$tag" "$RUNNER_TEMP"/out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Script Runner $stamp" --notes "$notes"
+            --title "Script Runner $stamp" --notes "$notes" "${flags[@]}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -182,7 +198,7 @@ jobs:
   android:
     name: Android
     needs: [python, app-tests, desktop]
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

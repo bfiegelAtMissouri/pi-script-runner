@@ -2,7 +2,7 @@
 
   <!--
     Android app (APK). Builds on a computer with the .NET Android workload (dotnet workload install android).
-    GitHub Actions builds it on every push to main; see docs/app.md, Building.
+    GitHub Actions builds it when a build is started by hand; see docs/app.md, Building.
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

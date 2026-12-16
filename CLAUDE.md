@@ -97,9 +97,10 @@ vermin --target=3.7- --no-tips --violations runner/ examples/ app/src/ScriptRunn
 
 ## Release
 
-Every push to `main` runs CI (Python tests, app tests, Windows and Mac builds, Android build) and, when all pass,
-publishes a GitHub release named `app-YYYYMMDD-HHMM` (Central time) with the Windows exe, both Mac zips, the
-Android apk and the runner_io wheel. Versions come from the build date and time. Android signing secrets are in
+CI runs only when started by hand (Actions > Build > Run workflow; pushing does not build). A run does the Python
+tests and app tests (unless "Run the test suite" is off), the Windows, Mac and Android builds, and, on `main`,
+publishes a GitHub release named `app-YYYYMMDD-HHMM` (Central time; a pre-release if that box is checked) with
+the Windows exe, both Mac zips, the Android apk and the runner_io wheel. Versions come from the build date and time. Android signing secrets are in
 the repository's GitHub settings.
 
 ## Rules from the maintainer
@@ -124,6 +125,8 @@ the repository's GitHub settings.
 
 ## Decisions already made (do not re-propose without new information)
 
+- Builds and releases are started by hand, not on every push (too many builds and releases), as in the
+  maintainer's other projects.
 - The web interface (Pi server and browser page) was removed; the app over SSH is the only way to run on a Pi.
 - Feather support is Windows and Mac only (Android may be dropped eventually; no students used it).
 - No second USB serial channel on the Feather: on the ESP32-S3, enabling `usb_cdc` data needs every other USB

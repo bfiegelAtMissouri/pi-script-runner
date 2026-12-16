@@ -284,8 +284,11 @@ app/
   tests/ScriptRunner.Tests   Tests (xUnit v3)
 ```
 
-Every push to GitHub runs all the tests. Every push to `main` also builds the Windows, Mac, and Android files and the
-`runner_io` package, and publishes them as a release named for the build date and time. The package's version is
+Builds run only when started by hand: on GitHub, **Actions > Build > Run workflow**, on `main`. A run tests
+everything (unless **Run the test suite before publishing** is turned off), builds the Windows, Mac, and Android
+files and the `runner_io` package, and publishes them as a release named for the build date and time (marked as a
+pre-release when **Mark the release as a pre-release** is checked, so the release students see as Latest stays the
+previous one). Pushing does not start a build. The package's version is
 that same date and time (pip writes 07:04 as `704`, for example `2026.1120.704`). Nothing needs to be built on your own computer.
 
 To build or test locally, install the .NET 10 SDK, then from the `app` folder:

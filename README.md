@@ -71,7 +71,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 The app's tests and builds are described in [docs/app.md](docs/app.md#building-and-releasing).
-GitHub Actions runs all the tests on every push and publishes the app on every push to `main`.
+GitHub Actions runs the tests and publishes the app when a build is started by hand (Actions > Build > Run workflow).
 
 ## Security
 
